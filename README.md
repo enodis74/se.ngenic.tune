@@ -23,14 +23,28 @@ depends on the heat pump model. Temperature and humidity offsets adjust the
 readings in Homey only. Settings and Flow actions apply offsets to the latest
 raw reading without requesting a new measurement.
 
-The app updates one Tune, indoor sensor or outdoor sensor per minute in turn.
-Track devices take turns every 45 seconds. Each Track device requests status
-and energy on its first update and every 20 turns thereafter. Ngenic limits
-requests per minute and per hour. A poll can return the same reading as the
-previous poll.
+## Polling
+
+The app groups Tune, indoor sensor and outdoor sensor devices by Tune system.
+It allows one second for devices starting together to share their first update.
+After that, systems take turns every two minutes. With two systems, each gets
+an update every four minutes. All climate devices in a system share that turn.
+
+Tune reads rooms, control settings and schedules together. Indoor sensors
+without a paired Tune use the rooms endpoint. One status request covers the
+controller and indoor sensors. When several nodes need the same temperature
+or humidity measurement, the app requests that type once for all nodes.
+Tune and its outdoor sensor use the same raw controller temperature. The
+outdoor sensor's offset affects only its own Homey reading.
+
+Track devices take turns independently every 45 seconds. Each Track device
+requests status and energy on its first update and every 20 turns thereafter.
+Ngenic limits requests per minute and per hour. A poll can return the same
+reading as the previous poll.
 
 When Ngenic reports a missing measurement, Homey clears that reading and
-continues updating independent values. A measured zero remains valid. Track
+continues updating independent values. A measured zero remains valid.
+A failed request leaves the previous reading in place until a later update. Track
 HAN needs both import and production readings to calculate net power.
 
 ## Development
@@ -53,6 +67,8 @@ npm run package
 JavaScript and source maps in `.homeybuild/`. Both `npm test` and
 `npm run test:tune` compile first and exercise that JavaScript. The tests use
 Node's test runner and simulated responses. The Tune tests listen on loopback.
+The polling tests exercise the app timers with simulated devices and check
+the requested endpoints, published readings and cleanup after device removal.
 No Homey or access token is required. `npm run test:diagnostics` tests the
 standalone JavaScript diagnostic script.
 

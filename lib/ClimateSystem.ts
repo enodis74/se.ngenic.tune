@@ -1,0 +1,149 @@
+import Client = require('./NgenicTunesClient');
+import { measurementValue, optionalData } from './deviceCapabilities';
+import type { ControlSettings, Measurement, NodeStatus, Room, SetpointSchedule } from './ngenic';
+import type TuneDevice = require('../drivers/tune/device');
+import type SensorDevice = require('../drivers/sensor/device');
+import type OutdoorDevice = require('../drivers/outdoor-sensor/device');
+
+export type ClimateDevice = TuneDevice | SensorDevice | OutdoorDevice;
+export type ClimatePoll = ReturnType<ClimateSystem['createPoll']>;
+
+type Metadata = {
+  rooms: Pick<Room, 'nodeUuid' | 'activeControl' | 'targetTemperature'>[];
+  controlSettings?: ControlSettings;
+  schedules?: SetpointSchedule[];
+};
+
+function reading(data: Measurement | null | undefined) {
+  return { value: measurementValue(data), time: data?.time };
+}
+
+type Reading = ReturnType<typeof reading>;
+
+export class ClimateSystem {
+  readonly devices = new Set<ClimateDevice>();
+  initialUpdate?: NodeJS.Timeout;
+  metadata?: Metadata;
+  temperatures = new Map<string, Reading>();
+  humidities = new Map<string, Reading>();
+  statuses = new Map<string, NodeStatus>();
+  setpoint?: Reading;
+  process?: Reading;
+  control?: Reading;
+  private polling = false;
+
+  constructor(readonly id: string) {}
+
+  private async readMetadata(hasTune: boolean) {
+    const tune = hasTune ? await Client.getTune(this.id) : undefined;
+    const rooms = tune ? tune.rooms : await Client.getRooms(this.id);
+    const settings = tune?.controlSettings;
+    this.metadata = {
+      rooms: rooms.map(({ nodeUuid, activeControl, targetTemperature }) =>
+        ({ nodeUuid, activeControl, targetTemperature })),
+      controlSettings: settings && {
+        controlOnSpotPrice: settings.controlOnSpotPrice,
+        spotPriceFactorIndex: settings.spotPriceFactorIndex,
+      },
+      schedules: tune?.setpointSchedules?.map(({ startTime, endTime }) => ({ startTime, endTime })),
+    };
+    return this.metadata;
+  }
+
+  private async readNodes(type: 'temperature_C' | 'humidity_relative_percent', ids: Set<string>) {
+    const values = new Map<string, Reading>();
+    if (ids.size > 1) {
+      const rows = await optionalData(Client.getLatestMeasurements(this.id, type));
+      for (const id of ids) values.set(id, reading(null));
+      for (const row of rows ?? []) {
+        if (row.measurementType === type && ids.has(row.uuid)) values.set(row.uuid, reading(row.measurement));
+      }
+    } else {
+      const [id] = ids;
+      if (id) values.set(id, reading(await optionalData(Client.getNodeMeasurementLatest(this.id, id, { type }))));
+    }
+    return values;
+  }
+
+  private async readStatuses(ids: Set<string>) {
+    const rows = await optionalData(Client.getNodeStatuses(this.id));
+    const statuses = new Map<string, NodeStatus>();
+    for (const { nodeUuid, battery, maxBattery, radioStatus, maxRadioStatus } of rows ?? []) {
+      if (ids.has(nodeUuid)) statuses.set(nodeUuid, { nodeUuid, battery, maxBattery, radioStatus, maxRadioStatus });
+    }
+    this.statuses = statuses;
+    return statuses;
+  }
+
+  // Share each request (including failures) only within this pass. Device updates
+  // keep their own error boundaries, so a failed controller read need not stop sensors.
+  createPoll() {
+    const temperatureNodes = new Set<string>();
+    const indoorNodes = new Set<string>();
+    const statusNodes = new Set<string>();
+    let hasTune = false;
+    for (const device of this.devices) {
+      const id = device.climateType === 'tune' ? device.getData().controllerId : device.getData().id;
+      if (device.climateType === 'tune') hasTune = true;
+      if (!id) continue;
+      temperatureNodes.add(id);
+      if (device.climateType === 'sensor') indoorNodes.add(id);
+      if (device.climateType !== 'outdoor') statusNodes.add(id);
+    }
+
+    // Drop readings that no remaining device will refresh.
+    if (!indoorNodes.size) this.humidities.clear();
+    if (!statusNodes.size) this.statuses.clear();
+    if (!hasTune) {
+      this.setpoint = this.process = this.control = undefined;
+      if (!indoorNodes.size) this.metadata = undefined;
+    }
+
+    let metadata: Promise<Metadata> | undefined;
+    let temperature: Promise<Map<string, Reading>> | undefined;
+    let humidity: Promise<Map<string, Reading>> | undefined;
+    let statuses: Promise<Map<string, NodeStatus>> | undefined;
+    return {
+      metadata: () => metadata ??= this.readMetadata(hasTune),
+      temperature: async (id: string | undefined) => {
+        if (!id) return null;
+        temperature ??= this.readNodes('temperature_C', temperatureNodes);
+        this.temperatures = await temperature;
+        return this.temperatures.get(id)?.value ?? null;
+      },
+      humidity: async (id: string) => {
+        humidity ??= this.readNodes('humidity_relative_percent', indoorNodes);
+        this.humidities = await humidity;
+        return this.humidities.get(id)?.value ?? null;
+      },
+      status: async (id: string | undefined) => {
+        if (!id) return undefined;
+        statuses ??= this.readStatuses(statusNodes);
+        return (await statuses).get(id);
+      },
+      setpoint: async (id: string | undefined) => {
+        this.setpoint = reading(id ? await optionalData(Client.getNodeSetpoint(this.id, id)) : null);
+        return this.setpoint.value;
+      },
+      process: async (id: string | undefined) => {
+        this.process = reading(id ? await optionalData(Client.getNodeProcessValue(this.id, id)) : null);
+        return this.process.value;
+      },
+      control: async (id: string | undefined) => {
+        this.control = reading(id ? await optionalData(Client.getNodeControlValue(this.id, id)) : null);
+        return this.control.value;
+      },
+    };
+  }
+
+  poll = async () => {
+    if (this.polling) return;
+    this.polling = true;
+    try {
+      const poll = this.createPoll();
+      for (const device of this.devices) await device.updateState(poll);
+    } finally {
+      this.polling = false;
+    }
+  };
+}

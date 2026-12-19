@@ -10,10 +10,12 @@ function loadModule(file, client) {
   const mod = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '.homeybuild', file), 'utf8'), {
     module: mod,
+    exports: mod.exports,
     require(name) {
       if (name === 'homey') return { Device: class {}, App: class {} };
       if (name.endsWith('/NgenicTunesClient')) return client;
-      if (name.endsWith('/TimeSupport')) return {};
+      if (name.endsWith('/TimeSupport')) return class {};
+      if (name === './lib/ClimateSystem') return loadModule('lib/ClimateSystem.js', client);
       if (name.endsWith('/deviceCapabilities')) return require('../.homeybuild/lib/deviceCapabilities');
       if (name === './lib/CircularList') return require('../.homeybuild/lib/CircularList');
       throw new Error(`Unexpected module: ${name}`);
@@ -42,16 +44,21 @@ function createDevice(driverId, client, options = {}) {
   };
   device.listeners = {};
   device.registerCapabilityListener = (id, callback) => { device.listeners[id] = callback; };
-  device.getData = () => driverId === 'tune'
-    ? { id: 'tune', controllerId: 'controller' } : { id: 'node', tuneId: 'tune' };
+  device.getData = () => options.data ?? (driverId === 'tune'
+    ? { id: 'tune', controllerId: 'controller' } : { id: 'node', tuneId: 'tune' });
   const settings = { temperature_offset: 0, humidity_offset: 0 };
   device.getSetting = key => settings[key];
   device.setSettings = async changes => { Object.assign(settings, changes); };
   device.log = () => {};
   device.errors = [];
   device.error = (...args) => device.errors.push(args);
-  device.homey = { app: {
-    registerUpdateCallback() {},
+  device.homey = { app: options.app ?? {
+    registerClimateDevice(device) {
+      const { ClimateSystem } = loadModule('lib/ClimateSystem.js', client);
+      const system = new ClimateSystem('tune');
+      system.devices.add(device);
+      device.poll = system.poll;
+    },
     registerTrackUpdateCallback() {},
     timeSupport: {
       inPlanningPeriod: () => false,

@@ -12,14 +12,14 @@ async function withApi(measurementResponse, run) {
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost');
     let data;
-    if (url.pathname.endsWith('/controlsettings')) {
-      data = { controlOnSpotPrice: false, spotPriceFactorIndex: 1 };
-    } else if (url.pathname.endsWith('/rooms')) {
-      data = [{ activeControl: true, targetTemperature: 21 }];
+    if (url.pathname === '/tunes/tune') {
+      data = {
+        controlSettings: { controlOnSpotPrice: false, spotPriceFactorIndex: 1 },
+        rooms: [{ activeControl: false, targetTemperature: 18 }, { activeControl: true, targetTemperature: 21 }],
+        setpointSchedules: [],
+      };
     } else if (url.pathname.endsWith('/nodestatus')) {
       data = [{ nodeUuid: 'controller', battery: 3, maxBattery: 4, radioStatus: 2, maxRadioStatus: 4 }];
-    } else if (url.pathname.endsWith('/setpointschedules')) {
-      data = [];
     } else if (url.pathname.endsWith('/latest')) {
       const result = measurementResponse(url.searchParams.get('type'));
       response.writeHead(result.status, { 'Content-Type': 'application/json' });
@@ -44,9 +44,11 @@ async function withApi(measurementResponse, run) {
   }
 }
 
-function createDevice() {
+async function createDevice() {
   const device = createHomeyDevice('tune', Client);
   device.values['measure_temperature.setpoint'] = 19;
+  await device.onInit();
+  await device.poll();
   return device;
 }
 
@@ -59,12 +61,12 @@ test('a paired Tune gains planning before its first update and keeps it on resta
       capabilities: capabilities.filter(id => id !== 'in_planning'),
     });
     await old.onInit();
+    await old.poll();
     assert.deepEqual(old.added, ['in_planning']);
     assert.equal(old.values.in_planning, false);
     assert.deepEqual(old.errors, []);
 
-    const current = createDevice();
-    await current.onInit();
+    const current = await createDevice();
     assert.deepEqual(current.added, []);
     assert.deepEqual(current.errors, []);
   });
@@ -75,19 +77,21 @@ test('the thermostat sets one target for all rooms and rejects failed writes', a
     { activeControl: false, targetTemperature: 18 },
     { activeControl: true, targetTemperature: 21 },
   ];
-  t.mock.method(Client, 'getRooms', async () => structuredClone(rooms));
+  const read = t.mock.method(Client, 'getRooms', async () => structuredClone(rooms));
   const write = t.mock.method(Client, 'setRooms', async () => {});
   await withApi(() => validMeasurement, async () => {
-    const device = createDevice();
-    await device.onInit();
+    const device = await createDevice();
     assert.equal(device.values.target_temperature, 21);
+    assert.equal(read.mock.callCount(), 0);
     await device.listeners.target_temperature(22);
+    assert.equal(read.mock.callCount(), 1);
     assert.deepEqual(write.mock.calls[0].arguments, ['tune', [
       { activeControl: false, targetTemperature: 22 },
       { activeControl: true, targetTemperature: 22 },
     ]]);
     write.mock.mockImplementation(async () => { throw new Error('Write failed'); });
     await assert.rejects(device.listeners.target_temperature(20));
+    assert.equal(read.mock.callCount(), 2);
   });
 });
 
@@ -99,8 +103,7 @@ for (const [type, capability] of [
 ]) {
   test(`204 for ${type} clears only that measurement and completes the update`, async () => {
     await withApi(requestedType => requestedType === type ? { status: 204 } : validMeasurement, async () => {
-      const device = createDevice();
-      await device.updateState();
+      const device = await createDevice();
       assert.equal(device.errors.length, 0);
       assert.equal(device.values[capability], null);
       assert.equal(device.values.target_temperature, 21);
@@ -119,11 +122,10 @@ test('hasValue false clears a stale reading, and later valid data restores it', 
   await withApi(type => type === 'setpoint_value_C' && missing
     ? { status: 200, body: '{"hasValue":false,"value":99}' }
     : validMeasurement, async () => {
-    const device = createDevice();
-    await device.updateState();
+    const device = await createDevice();
     assert.equal(device.values['measure_temperature.setpoint'], null);
     missing = false;
-    await device.updateState();
+    await device.poll();
     assert.equal(device.values['measure_temperature.setpoint'], 0);
     assert.equal(device.errors.length, 0);
   });
@@ -176,8 +178,7 @@ for (const [label, response, expectedMessage] of [
 ]) {
   test(`${label} remains an error instead of being treated as missing data`, async () => {
     await withApi(() => response, async () => {
-      const device = createDevice();
-      await device.updateState();
+      const device = await createDevice();
       assert.equal(device.errors.length, 1);
       assert.match(device.errors[0][1].message, expectedMessage);
       assert.equal(device.values['measure_temperature.setpoint'], 19);
@@ -192,9 +193,9 @@ test('missing setpoint and process values allow repeated updates without error l
   await withApi(type => ['setpoint_value_C', 'process_value_C'].includes(type)
     ? { status: 204 }
     : validMeasurement, async () => {
-    const device = createDevice();
+    const device = await createDevice();
     for (let i = 0; i < 2; i++) {
-      await device.updateState();
+      if (i > 0) await device.poll();
       assert.equal(device.values['measure_temperature.setpoint'], null);
       assert.equal(device.values.measure_temperature, null);
       assert.equal(device.values.target_temperature, 21);

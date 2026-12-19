@@ -1,44 +1,36 @@
 import { Device } from 'homey';
+import type { ClimatePoll } from '../../lib/ClimateSystem';
 import NgenicTunesClient = require('../../lib/NgenicTunesClient');
-import { addMissingCapabilities, readMeasurement, updateNodeStatus } from '../../lib/deviceCapabilities';
-import type { TuneData, TuneHomey, UpdateCallback, SettingsChange, TuneSettings } from '../../lib/devices';
+import { addMissingCapabilities, updateNodeStatus } from '../../lib/deviceCapabilities';
+import type { TuneData, TuneHomey, SettingsChange, TuneSettings } from '../../lib/devices';
 
 class MyTuneDevice extends Device {
   declare homey: TuneHomey;
   declare getData: () => TuneData;
   declare setSettings: (settings: Partial<TuneSettings>) => Promise<void>;
-  private updateStateCallback?: UpdateCallback;
+  readonly climateType = 'tune';
 
-  async updateState() {
+  async updateState(poll: ClimatePoll) {
     try {
-      const { id, controllerId } = this.getData();
-      const controlSettings = await NgenicTunesClient.getControlSettings(id);
+      const { controllerId } = this.getData();
+      const { rooms, controlSettings, schedules } = await poll.metadata();
+      if (!controlSettings) throw new Error('Missing Tune control settings');
       await this.setSettings({'control_on_spot_price': controlSettings.controlOnSpotPrice});
       await this.setSettings({'spot_price_factor_index': controlSettings.spotPriceFactorIndex});
 
-      const targetTemperature = await NgenicTunesClient.getRoomTargetTemperature(id);
-      await this.setCapabilityValue('target_temperature', targetTemperature);
+      const active = rooms.find(room => room.activeControl === true);
+      if (!active) throw new Error('No room with active control found');
+      await this.setCapabilityValue('target_temperature', active.targetTemperature);
 
-      await this.setCapabilityValue('measure_temperature.setpoint',
-        await readMeasurement(NgenicTunesClient.getNodeSetpoint(id, controllerId)));
-      await this.setCapabilityValue('measure_temperature',
-        await readMeasurement(NgenicTunesClient.getNodeProcessValue(id, controllerId)));
-      await this.setCapabilityValue('measure_temperature.outside',
-        await readMeasurement(NgenicTunesClient.getNodeTemperature(id, controllerId)));
-      await this.setCapabilityValue('measure_temperature.control',
-        await readMeasurement(NgenicTunesClient.getNodeControlValue(id, controllerId)));
-      await updateNodeStatus(this, NgenicTunesClient.getNodeStatus(id, controllerId));
+      await this.setCapabilityValue('measure_temperature.setpoint', await poll.setpoint(controllerId));
+      await this.setCapabilityValue('measure_temperature', await poll.process(controllerId));
+      await this.setCapabilityValue('measure_temperature.outside', await poll.temperature(controllerId));
+      await this.setCapabilityValue('measure_temperature.control', await poll.control(controllerId));
+      await updateNodeStatus(this, poll.status(controllerId));
 
-      const setpointSchedules = await NgenicTunesClient.getSetpointSchedules(id);
-
-      if (setpointSchedules !== undefined) {
-        let planning = false;
-        for (const schedule of setpointSchedules) {
-          if (this.homey.app.timeSupport.inPlanningPeriod(schedule.startTime, schedule.endTime)) {
-            planning = true;
-            break;
-          }
-        }
+      if (schedules) {
+        const planning = schedules.some(schedule =>
+          this.homey.app.timeSupport.inPlanningPeriod(schedule.startTime, schedule.endTime));
         await this.setCapabilityValue('in_planning', planning);
       }
 
@@ -52,9 +44,7 @@ class MyTuneDevice extends Device {
   async onInit() {
     this.log('Tune device has been initialized');
     await addMissingCapabilities(this);
-    await this.updateState().catch(error => this.error('Error:', error));
-    this.updateStateCallback = this.updateState.bind(this);
-    this.homey.app.registerUpdateCallback(this.updateStateCallback);
+    this.homey.app.registerClimateDevice(this);
 
     this.registerCapabilityListener('target_temperature', async (value: number) => {
       try {
@@ -89,7 +79,7 @@ class MyTuneDevice extends Device {
 
   async onDeleted() {
     this.log('Tune device has been deleted');
-    this.homey.app.unregisterUpdateCallback(this.updateStateCallback);
+    this.homey.app.unregisterClimateDevice(this);
   }
 }
 

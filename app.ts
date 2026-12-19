@@ -1,6 +1,7 @@
 import { App } from 'homey';
 import NgenicTunesClient = require('./lib/NgenicTunesClient');
 import CircularList = require('./lib/CircularList');
+import { ClimateSystem, type ClimateDevice } from './lib/ClimateSystem';
 import TimeSupport = require('./lib/TimeSupport');
 import { updateTemperature, updateHumidity } from './lib/deviceCapabilities';
 import type { UpdateCallback } from './lib/devices';
@@ -12,19 +13,21 @@ type TemperatureOffset = { device: SensorDevice | OutdoorDevice; temperature_off
 type HumidityOffset = { device: SensorDevice; humidity_offset: number };
 type SpotPriceFactor = { device: TuneDevice; factor_index: number };
 
+function systemId(device: ClimateDevice) {
+  return device.climateType === 'tune' ? device.getData().id : device.getData().tuneId;
+}
+
 class NgenicTunesApp extends App {
-  private declare deviceList: CircularList;
-  private declare trackList: CircularList;
-  private interval?: NodeJS.Timeout;
+  readonly climateSystems = new Map<string, ClimateSystem>();
+  private readonly climateList = new CircularList();
+  private readonly trackList = new CircularList();
   declare timeSupport: TimeSupport;
 
-  static UPDATE_INTERVAL = 60000; // Call a device "updateState" every minute
-  static TRACK_UPDATE_INTERVAL = 45000; // Call a track device "updateState" every 45 seconds
+  static CLIMATE_UPDATE_INTERVAL = 120000;
+  static TRACK_UPDATE_INTERVAL = 45000;
 
   async onInit() {
     this.log('Ngenic Tune has been initialized');
-    this.deviceList = new CircularList();
-    this.trackList = new CircularList();
     this.timeSupport = new TimeSupport(this.homey);
     NgenicTunesClient.setAccessToken(this.homey.settings.get('accessToken'));
 
@@ -41,49 +44,48 @@ class NgenicTunesApp extends App {
     this.registerOutdoorSensorFlowCardActions();
     this.registerTuneFlowCardActions();
 
-    /**
-     * Set up an interval to call the next updateState callback in the deviceList
-     */
-    this.interval = this.homey.setInterval(async () => {
-      const nextUpdate = this.deviceList.next();
-      if (nextUpdate != null) {
-        try {
-          await nextUpdate(); // Execute the callback
-        } catch (error) {
-          this.error('Error during updateState callback execution:', error);
-        }
-      }
-    }, NgenicTunesApp.UPDATE_INTERVAL);
-
-    /**
-     * Set up an interval to call the next updateState callback in the trackList
-     */
-    this.interval = this.homey.setInterval(async () => {
-      const nextUpdate = this.trackList.next();
-      if (nextUpdate != null) {
-        try {
-          await nextUpdate(); // Execute the callback
-        } catch (error) {
-          this.error('Error during updateState callback execution:', error);
-        }
-      }
-    }, NgenicTunesApp.TRACK_UPDATE_INTERVAL);
+    this.homey.setInterval(() => this.updateNext(this.climateList), NgenicTunesApp.CLIMATE_UPDATE_INTERVAL);
+    this.homey.setInterval(() => this.updateNext(this.trackList), NgenicTunesApp.TRACK_UPDATE_INTERVAL);
   }
 
-  registerUpdateCallback(callback: UpdateCallback) {
-    if (typeof callback === 'function') {
-      this.deviceList.add(callback);
-    } else {
-      this.error('Error: Callback is not a function');
+  private async updateNext(list: CircularList) {
+    const next = list.next();
+    if (!next) return;
+    try {
+      await next();
+    } catch (error) {
+      this.error('Error during updateState callback execution:', error);
     }
   }
 
-  unregisterUpdateCallback(callback: UpdateCallback | undefined) {
-    if (typeof callback === 'function') {
-      this.deviceList.remove(callback);
-    } else {
-      this.error('Error: Callback is not a function');
+  registerClimateDevice(device: ClimateDevice) {
+    const id = systemId(device);
+    let system = this.climateSystems.get(id);
+    if (!system) {
+      system = new ClimateSystem(id);
+      this.climateSystems.set(id, system);
+      this.climateList.add(system.poll);
     }
+    system.devices.add(device);
+
+    // Let devices initialized together share their first set of requests.
+    if (!system.initialUpdate) {
+      system.initialUpdate = this.homey.setTimeout(async () => {
+        system.initialUpdate = undefined;
+        await system.poll();
+      }, 1000);
+    }
+  }
+
+  unregisterClimateDevice(device: ClimateDevice) {
+    const id = systemId(device);
+    const system = this.climateSystems.get(id);
+    if (!system) return;
+    system.devices.delete(device);
+    if (system.devices.size) return;
+    if (system.initialUpdate) this.homey.clearTimeout(system.initialUpdate);
+    this.climateList.remove(system.poll);
+    this.climateSystems.delete(id);
   }
 
   registerTrackUpdateCallback(callback: UpdateCallback) {

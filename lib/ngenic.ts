@@ -20,11 +20,20 @@ export type Tune = {
   name: string;
   gateway: { children: TuneNode[] };
   rooms: Room[];
+  controlSettings: ControlSettings;
+  setpointSchedules: SetpointSchedule[];
 };
 
 export type Measurement = {
   hasValue?: boolean;
   value?: number | null;
+  time?: string;
+};
+
+export type NodeMeasurement = {
+  uuid: string;
+  measurementType: string;
+  measurement: Measurement | null;
 };
 
 export type NodeStatus = {

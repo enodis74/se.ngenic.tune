@@ -14,7 +14,10 @@
 ## Structure
 
 - This Homey SDK v3 app uses strict TypeScript with CommonJS entry points.
-- `app.ts` manages settings, polling and app-level Flow actions.
+- `app.ts` manages settings, climate system registration, the separate climate
+  and Track rotations and app-level Flow actions.
+- `lib/ClimateSystem.ts` shares reads within a climate poll and retains selected
+  metadata, raw readings, source timestamps and node status per Tune UUID.
 - `drivers/*/device.ts` updates capabilities and `driver.ts` handles pairing.
 - `lib/NgenicTunesClient.ts` is the shared API client. `lib/ngenic.ts` describes
   Ngenic responses and `lib/devices.d.ts` defines Homey device and callback types.
@@ -53,6 +56,10 @@
 - Missing measurements and `hasValue: false` map to `null`, never zero.
   A numeric zero is valid. Continue updating independent measurements when
   one is absent, and allow the value to recover on a later poll.
+- Match aggregate readings by UUID and measurement type. A missing row is a
+  missing reading. Do not retry individual nodes for an empty result.
+- Apply offsets in the device using the raw reading. Use fresh room data for
+  control commands, since the polling state omits fields needed for writes.
 - Do not infer available data solely from `/types`: a listed type can lack values.
 - Preserve capability IDs, Flow card IDs and stored device data compatibility.
 - Preserve API polling limits; avoid introducing extra per-poll discovery calls.

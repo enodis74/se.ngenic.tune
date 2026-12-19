@@ -1,7 +1,7 @@
 import { Device } from 'homey';
-import NgenicTunesClient = require('../../lib/NgenicTunesClient');
-import { readMeasurement, updateTemperature } from '../../lib/deviceCapabilities';
-import type { OutdoorData, TuneHomey, UpdateCallback, SettingsChange, OutdoorSettings } from '../../lib/devices';
+import type { ClimatePoll } from '../../lib/ClimateSystem';
+import { updateTemperature } from '../../lib/deviceCapabilities';
+import type { OutdoorData, TuneHomey, SettingsChange, OutdoorSettings } from '../../lib/devices';
 
 class MyOutdoorSensorDevice extends Device {
   declare homey: TuneHomey;
@@ -9,12 +9,12 @@ class MyOutdoorSensorDevice extends Device {
   declare setSettings: (settings: Partial<OutdoorSettings>) => Promise<void>;
   declare getSetting: <K extends keyof OutdoorSettings>(key: K) => OutdoorSettings[K];
   rawTemperature?: number | null;
-  private updateStateCallback?: UpdateCallback;
+  readonly climateType = 'outdoor';
 
-  async updateState() {
+  async updateState(poll: ClimatePoll) {
     try {
-      const { tuneId, id } = this.getData();
-      this.rawTemperature = await readMeasurement(NgenicTunesClient.getNodeTemperature(tuneId, id));
+      const { id } = this.getData();
+      this.rawTemperature = await poll.temperature(id);
       await updateTemperature(this, this.getSetting('temperature_offset'));
     }
     catch (error) {
@@ -27,9 +27,7 @@ class MyOutdoorSensorDevice extends Device {
   async onInit() {
     this.log('Outdoor Sensor device has been initialized');
 
-    await this.updateState().catch(error => this.error('Error:', error));
-    this.updateStateCallback = this.updateState.bind(this);
-    this.homey.app.registerUpdateCallback(this.updateStateCallback);
+    this.homey.app.registerClimateDevice(this);
   }
 
   async onAdded() {
@@ -48,7 +46,7 @@ class MyOutdoorSensorDevice extends Device {
 
   async onDeleted() {
     this.log('Outdoor Sensor device has been deleted');
-    this.homey.app.unregisterUpdateCallback(this.updateStateCallback);
+    this.homey.app.unregisterClimateDevice(this);
   }
 }
 

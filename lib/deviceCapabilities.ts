@@ -10,7 +10,7 @@ export async function addMissingCapabilities(device: Device) {
   }
 }
 
-async function optionalData<T>(request: Promise<T>) {
+export async function optionalData<T>(request: Promise<T>) {
   try {
     return await request;
   } catch (error) {
@@ -23,12 +23,15 @@ function isFiniteNumber(value: unknown): value is number {
   return Number.isFinite(value);
 }
 
+export function measurementValue(measurement: Measurement | null | undefined) {
+  const value = measurement?.value;
+  return measurement?.hasValue !== false && isFiniteNumber(value) ? value : null;
+}
+
 export async function readMeasurement(request: Promise<Measurement | Measurement[] | null>) {
   const data = await optionalData(request);
   // Track energy queries use the first period of the requested interval.
-  const measurement = Array.isArray(data) ? data[0] : data;
-  const value = measurement?.value;
-  return measurement?.hasValue !== false && isFiniteNumber(value) ? value : null;
+  return measurementValue(Array.isArray(data) ? data[0] : data);
 }
 
 function percentage(value: number | null | undefined, maximum: number | null | undefined) {

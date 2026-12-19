@@ -5,28 +5,31 @@ const { test } = require('node:test');
 const { createDevice, loadModule } = require('./device-fixture');
 
 const client = {
-  getActiveControl: async () => true,
-  getNodeTemperature: async () => ({ value: 0 }),
-  getNodeHumidity: async () => ({ value: 95 }),
-  getNodeStatus: async () => ({ battery: 0, maxBattery: 7, radioStatus: 3, maxRadioStatus: 4 }),
+  getRooms: async () => [{ nodeUuid: 'node', activeControl: true }],
+  getNodeMeasurementLatest: async (tune, node, { type }) => ({ value: type === 'temperature_C' ? 0 : 95 }),
+  getNodeStatuses: async () => [{ nodeUuid: 'node', battery: 0, maxBattery: 7, radioStatus: 3, maxRadioStatus: 4 }],
 };
 
 test('indoor readings recover independently and invalid status cannot produce a percentage', async () => {
   const api = {
     ...client,
-    getNodeTemperature: async () => { throw Object.assign(new Error('204'), { code: 'NGENIC_NO_CONTENT' }); },
-    getNodeStatus: async () => ({ battery: 0, maxBattery: 0, radioStatus: 2, maxRadioStatus: 0 }),
+    getNodeMeasurementLatest: async (tune, node, { type }) => {
+      if (type === 'temperature_C') throw Object.assign(new Error('204'), { code: 'NGENIC_NO_CONTENT' });
+      return { value: 95 };
+    },
+    getNodeStatuses: async () => [{ nodeUuid: 'node', battery: 0, maxBattery: 0, radioStatus: 2, maxRadioStatus: 0 }],
   };
   const device = createDevice('sensor', api);
-  await device.updateState();
+  await device.onInit();
+  await device.poll();
   assert.equal(device.values.measure_temperature, null);
   assert.equal(device.values.measure_humidity, 95);
   assert.equal(device.values.measure_battery, null);
   assert.equal(device.values.measure_signal_strength, null);
 
   Object.assign(api, client);
-  api.getNodeHumidity = async () => ({ hasValue: false, value: 0 });
-  await device.updateState();
+  api.getNodeMeasurementLatest = async (tune, node, { type }) => ({ hasValue: type !== 'humidity_relative_percent', value: 0 });
+  await device.poll();
   assert.equal(device.values.measure_temperature, 0);
   assert.equal(device.values.measure_humidity, null);
   assert.equal(device.values.measure_battery, 0);
@@ -48,14 +51,18 @@ for (const driver of ['sensor', 'outdoor-sensor']) {
     let reads = 0;
     const device = createDevice(driver, {
       ...client,
-      getNodeTemperature: async () => (++reads === 1 ? { hasValue: false, value: 0 } : { value: 0 }),
+      getNodeMeasurementLatest: async (tune, node, { type }) => {
+        if (type === 'humidity_relative_percent') return { value: 95 };
+        return ++reads === 1 ? { hasValue: false, value: 0 } : { value: 0 };
+      },
     });
+    await device.onInit();
     const manual = changes => device.onSettings({ changedKeys: Object.keys(changes), newSettings: changes });
     await manual({ temperature_offset: 1 });
-    await device.updateState();
+    await device.poll();
     assert.equal(await setTemperature({ device, temperature_offset: 2 }), true);
     assert.equal(device.values.measure_temperature, null);
-    await device.updateState();
+    await device.poll();
     assert.equal(device.values.measure_temperature, 2);
     await manual({ temperature_offset: -1 });
     assert.equal(device.values.measure_temperature, -1);

@@ -1,7 +1,8 @@
 import { Device } from 'homey';
+import type { ClimatePoll } from '../../lib/ClimateSystem';
 import NgenicTunesClient = require('../../lib/NgenicTunesClient');
-import { readMeasurement, updateNodeStatus, updateTemperature, updateHumidity } from '../../lib/deviceCapabilities';
-import type { NodeData, TuneHomey, UpdateCallback, SettingsChange, SensorSettings } from '../../lib/devices';
+import { updateNodeStatus, updateTemperature, updateHumidity } from '../../lib/deviceCapabilities';
+import type { NodeData, TuneHomey, SettingsChange, SensorSettings } from '../../lib/devices';
 
 class MySensorDevice extends Device {
   declare homey: TuneHomey;
@@ -10,21 +11,23 @@ class MySensorDevice extends Device {
   declare getSetting: <K extends keyof SensorSettings>(key: K) => SensorSettings[K];
   rawTemperature?: number | null;
   rawHumidity?: number | null;
-  private updateStateCallback?: UpdateCallback;
+  readonly climateType = 'sensor';
 
-  async updateState() {
+  async updateState(poll: ClimatePoll) {
     try {
-      const { tuneId, id } = this.getData();
-      const activeControl = await NgenicTunesClient.getActiveControl(tuneId, id);
-      await this.setSettings({'active_control': activeControl});
+      const { id } = this.getData();
+      const { rooms } = await poll.metadata();
+      const room = rooms.find(room => room.nodeUuid === id);
+      if (!room) throw new Error('No room with node ID found');
+      await this.setSettings({'active_control': room.activeControl});
 
-      this.rawTemperature = await readMeasurement(NgenicTunesClient.getNodeTemperature(tuneId, id));
+      this.rawTemperature = await poll.temperature(id);
       await updateTemperature(this, this.getSetting('temperature_offset'));
 
-      this.rawHumidity = await readMeasurement(NgenicTunesClient.getNodeHumidity(tuneId, id));
+      this.rawHumidity = await poll.humidity(id);
       await updateHumidity(this, this.getSetting('humidity_offset'));
 
-      await updateNodeStatus(this, NgenicTunesClient.getNodeStatus(tuneId, id));
+      await updateNodeStatus(this, poll.status(id));
 
       this.log('updateState completed');
     }
@@ -35,12 +38,8 @@ class MySensorDevice extends Device {
 
   async onInit() {
     this.log('Sensor device has been initialized');
-    this.log('Tune ID:', this.getData().tuneId);
-    this.log('Node ID:', this.getData().id);
 
-    await this.updateState().catch(error => this.error('Error:', error));
-    this.updateStateCallback = this.updateState.bind(this);
-    this.homey.app.registerUpdateCallback(this.updateStateCallback);
+    this.homey.app.registerClimateDevice(this);
   }
 
   async onAdded() {
@@ -67,7 +66,7 @@ class MySensorDevice extends Device {
 
   async onDeleted() {
     this.log('Sensor device has been deleted');
-    this.homey.app.unregisterUpdateCallback(this.updateStateCallback);
+    this.homey.app.unregisterClimateDevice(this);
   }
 }
 
