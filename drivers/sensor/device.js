@@ -3,29 +3,23 @@
 const Homey = require('homey');
 
 const NgenicTunesClient = require('../../lib/NgenicTunesClient');
+const { readMeasurement, updateNodeStatus, updateTemperature, updateHumidity } = require('../../lib/deviceCapabilities');
 
 module.exports = class MySensorDevice extends Homey.Device {
 
   async updateState() {
     try {
-      const activeControl = await NgenicTunesClient.getActiveControl(this.getData().tuneId, this.getData().id);
+      const { tuneId, id } = this.getData();
+      const activeControl = await NgenicTunesClient.getActiveControl(tuneId, id);
       await this.setSettings({'active_control': activeControl});
 
-      this.temperatureMeasurement = await NgenicTunesClient.getNodeTemperature(this.getData().tuneId, this.getData().id);
-      const temperatureOffset = this.getSetting('temperature_offset');
-      await this.setCapabilityValue('measure_temperature', this.temperatureMeasurement.value + temperatureOffset);
-      
-      this.humidityMeasurement = await NgenicTunesClient.getNodeHumidity(this.getData().tuneId, this.getData().id);
-      const humidityOffset = this.getSetting('humidity_offset');
-      const adjustedHumidity = Math.min(100, Math.max(0, this.humidityMeasurement.value + humidityOffset));
-      await this.setCapabilityValue('measure_humidity', adjustedHumidity);
+      this.rawTemperature = await readMeasurement(NgenicTunesClient.getNodeTemperature(tuneId, id));
+      await updateTemperature(this, this.getSetting('temperature_offset'));
 
-      const nodeStatus = await NgenicTunesClient.getNodeStatus(this.getData().tuneId, this.getData().id);
+      this.rawHumidity = await readMeasurement(NgenicTunesClient.getNodeHumidity(tuneId, id));
+      await updateHumidity(this, this.getSetting('humidity_offset'));
 
-      if (nodeStatus !== undefined) {
-        await this.setCapabilityValue('measure_battery', (nodeStatus.battery/nodeStatus.maxBattery)*100);
-        await this.setCapabilityValue('measure_signal_strength', (nodeStatus.radioStatus/nodeStatus.maxRadioStatus)*100);
-      }
+      await updateNodeStatus(this, NgenicTunesClient.getNodeStatus(tuneId, id));
 
       this.log('updateState completed');
     }
@@ -68,12 +62,11 @@ module.exports = class MySensorDevice extends Homey.Device {
     }
 
     if (changedKeys.includes('temperature_offset')) {
-      await this.setCapabilityValue('measure_temperature', this.temperatureMeasurement.value + newSettings.temperature_offset);
+      await updateTemperature(this, newSettings.temperature_offset);
     }
 
     if (changedKeys.includes('humidity_offset')) {
-      const adjustedHumidity = Math.min(100, Math.max(0, this.humidityMeasurement.value + newSettings.humidity_offset));
-      await this.setCapabilityValue('measure_humidity', adjustedHumidity);
+      await updateHumidity(this, newSettings.humidity_offset);
     }
   }
 

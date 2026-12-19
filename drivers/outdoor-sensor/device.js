@@ -3,14 +3,15 @@
 const Homey = require('homey');
 
 const NgenicTunesClient = require('../../lib/NgenicTunesClient');
+const { readMeasurement, updateTemperature } = require('../../lib/deviceCapabilities');
 
 module.exports = class MyOutdoorSensorDevice extends Homey.Device {
   
   async updateState() {
     try {
-      this.outsideTemperatureMeasurement = await NgenicTunesClient.getNodeTemperature(this.getData().tuneId, this.getData().id);
-      const temperatureOffset = this.getSetting('temperature_offset');
-      await this.setCapabilityValue('measure_temperature', this.outsideTemperatureMeasurement.value + temperatureOffset);
+      const { tuneId, id } = this.getData();
+      this.rawTemperature = await readMeasurement(NgenicTunesClient.getNodeTemperature(tuneId, id));
+      await updateTemperature(this, this.getSetting('temperature_offset'));
     }
     catch (error) {
       this.error('Error:', error);
@@ -47,7 +48,7 @@ module.exports = class MyOutdoorSensorDevice extends Homey.Device {
    */
   async onSettings({ oldSettings, newSettings, changedKeys }) {
     if (changedKeys.includes('temperature_offset')) {
-      await this.setCapabilityValue('measure_temperature', this.outsideTemperatureMeasurement.value + newSettings.temperature_offset);
+      await updateTemperature(this, newSettings.temperature_offset);
     }
   }
 

@@ -4,23 +4,8 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const http = require('node:http');
 const { once } = require('node:events');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
 const Client = require('../lib/NgenicTunesClient');
-
-// Exercise the real device code without requiring a running Homey.
-const deviceModule = { exports: {} };
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drivers/tune/device.js'), 'utf8'), {
-  module: deviceModule,
-  require(name) {
-    if (name === 'homey') return { Device: class {} };
-    if (name === '../../lib/NgenicTunesClient') return Client;
-    if (name === '../../lib/TimeSupport') return {};
-    throw new Error(`Unexpected module: ${name}`);
-  },
-});
-const TuneDevice = deviceModule.exports;
+const { createDevice: createHomeyDevice } = require('./device-fixture');
 
 async function withApi(measurementResponse, run) {
   const originalUrl = Client.API_URL;
@@ -60,19 +45,51 @@ async function withApi(measurementResponse, run) {
 }
 
 function createDevice() {
-  const device = new TuneDevice();
-  device.values = { 'measure_temperature.setpoint': 19 };
-  device.errors = [];
-  device.getData = () => ({ id: 'tune', controllerId: 'controller' });
-  device.setSettings = async () => {};
-  device.setCapabilityValue = async (key, value) => { device.values[key] = value; };
-  device.log = () => {};
-  device.error = (...args) => device.errors.push(args);
-  device.homey = { app: { timeSupport: { inPlanningPeriod: () => false } } };
+  const device = createHomeyDevice('tune', Client);
+  device.values['measure_temperature.setpoint'] = 19;
   return device;
 }
 
 const validMeasurement = { status: 200, body: '{"hasValue":true,"value":0}' };
+
+test('a paired Tune gains planning before its first update and keeps it on restart', async () => {
+  const { capabilities } = require('../drivers/tune/driver.compose.json');
+  await withApi(() => validMeasurement, async () => {
+    const old = createHomeyDevice('tune', Client, {
+      capabilities: capabilities.filter(id => id !== 'in_planning'),
+    });
+    await old.onInit();
+    assert.deepEqual(old.added, ['in_planning']);
+    assert.equal(old.values.in_planning, false);
+    assert.deepEqual(old.errors, []);
+
+    const current = createDevice();
+    await current.onInit();
+    assert.deepEqual(current.added, []);
+    assert.deepEqual(current.errors, []);
+  });
+});
+
+test('the thermostat sets one target for all rooms and rejects failed writes', async t => {
+  const rooms = [
+    { activeControl: false, targetTemperature: 18 },
+    { activeControl: true, targetTemperature: 21 },
+  ];
+  t.mock.method(Client, 'getRooms', async () => structuredClone(rooms));
+  const write = t.mock.method(Client, 'setRooms', async () => {});
+  await withApi(() => validMeasurement, async () => {
+    const device = createDevice();
+    await device.onInit();
+    assert.equal(device.values.target_temperature, 21);
+    await device.listeners.target_temperature(22);
+    assert.deepEqual(write.mock.calls[0].arguments, ['tune', [
+      { activeControl: false, targetTemperature: 22 },
+      { activeControl: true, targetTemperature: 22 },
+    ]]);
+    write.mock.mockImplementation(async () => { throw new Error('Write failed'); });
+    await assert.rejects(device.listeners.target_temperature(20));
+  });
+});
 
 for (const [type, capability] of [
   ['setpoint_value_C', 'measure_temperature.setpoint'],

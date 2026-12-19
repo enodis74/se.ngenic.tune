@@ -1,5 +1,16 @@
 # Project guide
 
+## Git workflow
+
+- The user manages all operations that modify Git state. Never run commands
+  that change the index, commits, refs, branches, tags, stash or Git configuration.
+  This includes `git add`, `commit`, `push`, `pull`, `fetch`, `merge`, `rebase`,
+  `reset`, `restore`, `stash`, `checkout` and `switch`.
+- Always work on the currently checked-out branch. Use only read-only Git
+  commands such as `git status`, `git diff`, `git log`, `git show` and
+  `git branch --show-current`. Ask the user to perform any required Git change.
+- Leave all implementation changes unstaged and uncommitted.
+
 ## Structure
 
 - This is a Homey SDK v3 app written in CommonJS JavaScript.
@@ -24,10 +35,15 @@
 
 ## API and device behavior
 
+- Tune uses one target temperature for the whole house. Read the target from
+  the first active room and set it on every room, including inactive rooms.
+  Sensor participation determines which readings contribute to the average
+  used for heating regulation. Preserve this verified behavior even where the
+  API documentation describes a `roomToControlUuid` override.
 - HTTP 204 has no JSON body. The client signals it with `NGENIC_NO_CONTENT`;
   callers that support missing data must handle that code explicitly.
-- Missing Tune measurements and `hasValue: false` map to `null`, never zero.
-  A numeric zero is valid. Continue updating independent Tune measurements when
+- Missing measurements and `hasValue: false` map to `null`, never zero.
+  A numeric zero is valid. Continue updating independent measurements when
   one is absent, and allow the value to recover on a later poll.
 - Do not infer available data solely from `/types`: a listed type can lack values.
 - Preserve capability IDs, Flow card IDs and stored device data compatibility.

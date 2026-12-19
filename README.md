@@ -11,9 +11,27 @@ To get started, you need to get an access token from the Ngenic Developer Portal
  - Copy the generated access token and paste it into the Ngenic Tune Homey app settings
  - Tap "Save changes"
 
-Please note that the outdoor sensor represent the heat pump's outdoor sensor, and hence might look different in reality compared to the one in the driver image (depending on the brand of the heat pump).
+## Temperature control and readings
 
-Sensor values are polled in a round-robin fashion, with one sensor being updated per minute, except for Track sensors that are polled every 45 seconds. This is because the Ngenic API has rate limiting per minute and per hour. Please note that the Ngenic system itself does not provide updated values more often than about every five minutes.
+Tune uses one target temperature for the whole house. Homey reads the target
+from the first active room and applies changes to every room, including inactive
+rooms. Selecting indoor sensors determines which readings Tune averages for
+heating control.
+
+The outdoor sensor represents the heat pump's outdoor sensor. Its appearance
+depends on the heat pump model. Temperature and humidity offsets adjust the
+readings in Homey only. Settings and Flow actions apply offsets to the latest
+raw reading without requesting a new measurement.
+
+The app updates one Tune, indoor sensor or outdoor sensor per minute in turn.
+Track devices take turns every 45 seconds. Each Track device requests status
+and energy on its first update and every 20 turns thereafter. Ngenic limits
+requests per minute and per hour. A poll can return the same reading as the
+previous poll.
+
+When Ngenic reports a missing measurement, Homey clears that reading and
+continues updating independent values. A measured zero remains valid. Track
+HAN needs both import and production readings to calculate net power.
 
 ## Development
 

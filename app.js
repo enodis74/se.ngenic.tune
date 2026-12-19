@@ -4,6 +4,7 @@ const Homey = require('homey');
 const NgenicTunesClient = require('./lib/NgenicTunesClient');
 const CircularList = require('./lib/CircularList');
 const TimeSupport = require('./lib/TimeSupport');
+const { updateTemperature, updateHumidity } = require('./lib/deviceCapabilities');
 
 module.exports = class NgenicTunesApp extends Homey.App {
 
@@ -128,6 +129,7 @@ module.exports = class NgenicTunesApp extends Homey.App {
         if (!Number.isFinite(value)) return false;
         const offset = Math.max(-5, Math.min(5, value));
         await args.device.setSettings({ 'temperature_offset': offset });
+        await updateTemperature(args.device, offset);
         return true;
       } catch (error) {
         this.error('Error:', error);
@@ -172,6 +174,7 @@ module.exports = class NgenicTunesApp extends Homey.App {
         if (!Number.isFinite(value)) return false;
         const offset = Math.max(-5, Math.min(5, value));
         await args.device.setSettings({ 'temperature_offset': offset });
+        await updateTemperature(args.device, offset);
         return true;
       } catch (error) {
         this.error('Error:', error);
@@ -185,6 +188,7 @@ module.exports = class NgenicTunesApp extends Homey.App {
         if (!Number.isFinite(value)) return false;
         const offset = Math.max(-20, Math.min(20, Math.round(value)));
         await args.device.setSettings({ 'humidity_offset': offset });
+        await updateHumidity(args.device, offset);
         return true;
       } catch (error) {
         this.error('Error:', error);

@@ -3,55 +3,31 @@
 const Homey = require('homey');
 
 const NgenicTunesClient = require('../../lib/NgenicTunesClient');
-const TimeSupport = require("../../lib/TimeSupport");
+const { addMissingCapabilities, readMeasurement, updateNodeStatus } = require('../../lib/deviceCapabilities');
 
 module.exports = class MyTuneDevice extends Homey.Device {
 
-  async updateMeasurement(capability, getMeasurement) {
-    let measurement;
-    try {
-      measurement = await getMeasurement();
-    } catch (error) {
-      if (error.code !== 'NGENIC_NO_CONTENT') throw error;
-      this.log(`No measurement available for ${capability} (HTTP 204)`);
-    }
-
-    // Clear stale values when the API has no measurement; zero is a valid value.
-    const value = measurement && measurement.hasValue !== false && Number.isFinite(measurement.value)
-      ? measurement.value
-      : null;
-    await this.setCapabilityValue(capability, value);
-  }
-
   async updateState() {
     try {
-      const controlSettings = await NgenicTunesClient.getControlSettings(this.getData().id);
+      const { id, controllerId } = this.getData();
+      const controlSettings = await NgenicTunesClient.getControlSettings(id);
       await this.setSettings({'control_on_spot_price': controlSettings.controlOnSpotPrice});
       await this.setSettings({'spot_price_factor_index': controlSettings.spotPriceFactorIndex});
 
-      const targetTemperature = await NgenicTunesClient.getRoomTargetTemperature(this.getData().id);
+      const targetTemperature = await NgenicTunesClient.getRoomTargetTemperature(id);
       await this.setCapabilityValue('target_temperature', targetTemperature);
 
-      await this.updateMeasurement('measure_temperature.setpoint', () =>
-        NgenicTunesClient.getNodeSetpoint(this.getData().id, this.getData().controllerId));
+      await this.setCapabilityValue('measure_temperature.setpoint',
+        await readMeasurement(NgenicTunesClient.getNodeSetpoint(id, controllerId)));
+      await this.setCapabilityValue('measure_temperature',
+        await readMeasurement(NgenicTunesClient.getNodeProcessValue(id, controllerId)));
+      await this.setCapabilityValue('measure_temperature.outside',
+        await readMeasurement(NgenicTunesClient.getNodeTemperature(id, controllerId)));
+      await this.setCapabilityValue('measure_temperature.control',
+        await readMeasurement(NgenicTunesClient.getNodeControlValue(id, controllerId)));
+      await updateNodeStatus(this, NgenicTunesClient.getNodeStatus(id, controllerId));
 
-      await this.updateMeasurement('measure_temperature', () =>
-        NgenicTunesClient.getNodeProcessValue(this.getData().id, this.getData().controllerId));
-      
-      await this.updateMeasurement('measure_temperature.outside', () =>
-        NgenicTunesClient.getNodeTemperature(this.getData().id, this.getData().controllerId));
-
-      await this.updateMeasurement('measure_temperature.control', () =>
-        NgenicTunesClient.getNodeControlValue(this.getData().id, this.getData().controllerId));
-
-      const nodeStatus = await NgenicTunesClient.getNodeStatus(this.getData().id, this.getData().controllerId);
-
-      if (nodeStatus !== undefined) {
-        await this.setCapabilityValue('measure_battery', (nodeStatus.battery/nodeStatus.maxBattery)*100);
-        await this.setCapabilityValue('measure_signal_strength', (nodeStatus.radioStatus/nodeStatus.maxRadioStatus)*100);
-      }
-
-      const setpointSchedules = await NgenicTunesClient.getSetpointSchedules(this.getData().id);
+      const setpointSchedules = await NgenicTunesClient.getSetpointSchedules(id);
 
       if (setpointSchedules !== undefined) {
         let planning = false;
@@ -76,7 +52,7 @@ module.exports = class MyTuneDevice extends Homey.Device {
    */
   async onInit() {
     this.log('Tune device has been initialized');
-    
+    await addMissingCapabilities(this);
     await this.updateState().catch(error => this.error('Error:', error));
     this.updateStateCallback = this.updateState.bind(this);
     this.homey.app.registerUpdateCallback(this.updateStateCallback);
@@ -84,8 +60,8 @@ module.exports = class MyTuneDevice extends Homey.Device {
     this.registerCapabilityListener('target_temperature', async (value) => {
       try {
         await NgenicTunesClient.setTargetTemperature(this.getData().id, value);
-      } catch (error) {
-        this.error('Error:', error);
+      } catch {
+        throw new Error('Could not set the Ngenic target temperature.');
       }
     });
   }
