@@ -1,11 +1,16 @@
-'use strict';
+import { Device } from 'homey';
+import NgenicTunesClient = require('../../lib/NgenicTunesClient');
+import { readMeasurement, updateNodeStatus, updateTemperature, updateHumidity } from '../../lib/deviceCapabilities';
+import type { NodeData, TuneHomey, UpdateCallback, SettingsChange, SensorSettings } from '../../lib/devices';
 
-const Homey = require('homey');
-
-const NgenicTunesClient = require('../../lib/NgenicTunesClient');
-const { readMeasurement, updateNodeStatus, updateTemperature, updateHumidity } = require('../../lib/deviceCapabilities');
-
-module.exports = class MySensorDevice extends Homey.Device {
+class MySensorDevice extends Device {
+  declare homey: TuneHomey;
+  declare getData: () => NodeData;
+  declare setSettings: (settings: Partial<SensorSettings>) => Promise<void>;
+  declare getSetting: <K extends keyof SensorSettings>(key: K) => SensorSettings[K];
+  rawTemperature?: number | null;
+  rawHumidity?: number | null;
+  private updateStateCallback?: UpdateCallback;
 
   async updateState() {
     try {
@@ -28,9 +33,6 @@ module.exports = class MySensorDevice extends Homey.Device {
     }
   }
 
-  /**
-   * onInit is called when the device is initialized.
-   */
   async onInit() {
     this.log('Sensor device has been initialized');
     this.log('Tune ID:', this.getData().tuneId);
@@ -41,22 +43,11 @@ module.exports = class MySensorDevice extends Homey.Device {
     this.homey.app.registerUpdateCallback(this.updateStateCallback);
   }
 
-  /**
-   * onAdded is called when the user adds the device, called just after pairing.
-   */
   async onAdded() {
     this.log('Sensor device has been added');
   }
 
-  /**
-   * onSettings is called when the user updates the device's settings.
-   * @param {object} event the onSettings event data
-   * @param {object} event.oldSettings The old settings object
-   * @param {object} event.newSettings The new settings object
-   * @param {string[]} event.changedKeys An array of keys changed since the previous version
-   * @returns {Promise<string|void>} return a custom message that will be displayed
-   */
-  async onSettings({ oldSettings, newSettings, changedKeys }) {
+  async onSettings({ newSettings, changedKeys }: SettingsChange<SensorSettings>) {
     if (changedKeys.includes('active_control')) {
       await NgenicTunesClient.setActiveControl(this.getData().tuneId, this.getData().id, newSettings.active_control);
     }
@@ -70,20 +61,14 @@ module.exports = class MySensorDevice extends Homey.Device {
     }
   }
 
-  /**
-   * onRenamed is called when the user updates the device's name.
-   * This method can be used this to synchronise the name to the device.
-   * @param {string} name The new name
-   */
-  async onRenamed(name) {
+  async onRenamed(name: string) {
     this.log('Sensor device was renamed');
   }
 
-  /**
-   * onDeleted is called when the user deleted the device.
-   */
   async onDeleted() {
     this.log('Sensor device has been deleted');
     this.homey.app.unregisterUpdateCallback(this.updateStateCallback);
   }
-};
+}
+
+export = MySensorDevice;

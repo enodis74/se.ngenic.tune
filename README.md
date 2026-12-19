@@ -35,18 +35,34 @@ HAN needs both import and production readings to calculate net power.
 
 ## Development
 
-Use Node.js 22 and install dependencies with `npm ci`. Tests use Node's built-in
-test runner and simulated API responses; no Homey or access token is required.
-The Tune tests start a local HTTP server.
+Use Node.js 22 for local development and install the Homey CLI for validation
+and packaging. The app, drivers and shared libraries are written in strict
+TypeScript. The compiler targets ES2021 with Node16 module handling so that
+older supported Homey firmware can load CommonJS entry points and use native
+`import('node-fetch')` for the ESM-only HTTP client.
 
 ```sh
+npm ci
+npm run typecheck
 npm test
-npm run test:tune
-npm run test:diagnostics
 npm run validate
+npm run package
 ```
 
-`npm run validate` requires the Homey CLI and validates the app for publication.
+`npm run typecheck` checks types without writing files. `npm run build` emits
+JavaScript and source maps in `.homeybuild/`. Both `npm test` and
+`npm run test:tune` compile first and exercise that JavaScript. The tests use
+Node's test runner and simulated responses. The Tune tests listen on loopback.
+No Homey or access token is required. `npm run test:diagnostics` tests the
+standalone JavaScript diagnostic script.
+
+`npm run validate` runs Homey Compose and publish-level validation. The CLI
+can rebuild `.homeybuild/` without copying production dependencies during
+validation. Run `npm run package` **after** validation to create a complete
+local build and check its production dependency tree. Look for Luxon,
+node-fetch and their dependencies. The CLI also supplies a `homey` module
+that npm can list as extraneous. Neither command deploys the app.
+
 The Homey app version is maintained in `.homeycompose/app.json`, with release
 notes in `.homeychangelog.json`. Homey Compose generates the root `app.json`.
 

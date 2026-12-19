@@ -1,11 +1,17 @@
-'use strict';
+import { isNoContent } from './ngenic';
+import type {
+    ControlSettings, Measurement, NodeStatus, NoContentError, Room, SetpointSchedule, Tune, TuneSummary,
+} from './ngenic';
+
+type AccessToken = string | null | undefined;
+type MeasurementQuery = { type: string; from?: string; to?: string };
 
 const fetchPromise = import('node-fetch').then(mod => mod.default);
 
-module.exports = class NgenicTunesClient {
+class NgenicTunesClient {
 
     static API_URL = 'https://app.ngenic.se/api/v3/tunes';
-    static ACCESS_TOKEN = '';
+    static ACCESS_TOKEN: AccessToken = '';
 
     static NODE_TYPE_SENSOR = 0;
     static NODE_TYPE_CONTROLLER = 1;
@@ -31,51 +37,52 @@ module.exports = class NgenicTunesClient {
     static HTTP_ERROR_NOT_FOUND = 404;
     static HTTP_ERROR_TOO_MANY_REQUESTS = 429;
 
-    static setAccessToken (accessToken) {
+    static setAccessToken(accessToken: AccessToken) {
         NgenicTunesClient.ACCESS_TOKEN = accessToken;
     }
 
     // Method to send an HTTP request with a JSON body
-    static async sendHttpRequest(url, method, accessToken, data = null, params = {}) {
+    static async sendHttpRequest<T>(
+        url: string, method: 'GET' | 'PUT', accessToken: AccessToken,
+        data: Room[] | Partial<ControlSettings> | null = null, params: Record<string, string> = {},
+    ): Promise<T> {
         const fetch = await fetchPromise;
 
         // Construct query string from params object
         const queryString = new URLSearchParams(params).toString();
         const fullUrl = queryString ? `${url}?${queryString}` : url;
-    
+
         try {
             const options = {
-                method: method, // GET, POST, PUT, DELETE, etc.
+                method,
                 headers: {
                     'Authorization': 'Bearer ' + accessToken,
                     'Content-Type': 'application/json'
                 },
+                ...(data !== null && { body: JSON.stringify(data) }),
             };
-    
-            if (data !== null) {
-                options.body = JSON.stringify(data); // Convert the data to JSON string
-            }
 
             const response = await fetch(fullUrl, options);
-      
+
             // Check if the response status is successful (status code 200–299)
             if (!response.ok) {
                 let errorText = '';
-                
+
                 if (response.status === NgenicTunesClient.HTTP_ERROR_UNAUTHORIZED)
                     errorText = 'Unauthorized request. Please check your access token.';
                 else if (response.status === NgenicTunesClient.HTTP_ERROR_TOO_MANY_REQUESTS)
                     errorText = 'Too many requests. Please try again later.';
                 else
                     errorText = 'HTTP error! Status: ' + response.status;
-                
+
                 throw new Error(errorText);
             }
             // Callers must explicitly handle missing data instead of parsing an empty body.
             if (response.status === NgenicTunesClient.HTTP_ERROR_NO_CONTENT) {
-                const error = new Error(`${method} ${fullUrl}: HTTP 204 No Content`);
-                error.code = 'NGENIC_NO_CONTENT';
-                error.status = response.status;
+                const error: NoContentError = Object.assign(
+                    new Error(`${method} ${fullUrl}: HTTP 204 No Content`),
+                    { code: 'NGENIC_NO_CONTENT' as const, status: response.status },
+                );
                 throw error;
             }
 
@@ -92,22 +99,22 @@ module.exports = class NgenicTunesClient {
             }
         } catch (error) {
             // Missing data is handled and logged by the caller.
-            if (error.code !== 'NGENIC_NO_CONTENT') {
+            if (!isNoContent(error)) {
                 console.error('Error:', error);
             }
-            throw error; // Re-throw the error to handle it externally
+            throw error;
         }
     }
 
     static async getTunes() {
-        return await NgenicTunesClient.sendHttpRequest(NgenicTunesClient.API_URL, 'GET', NgenicTunesClient.ACCESS_TOKEN);
+        return await NgenicTunesClient.sendHttpRequest<TuneSummary[]>(NgenicTunesClient.API_URL, 'GET', NgenicTunesClient.ACCESS_TOKEN);
     }
 
-    static async getTune(tuneId) {
-        return await NgenicTunesClient.sendHttpRequest(NgenicTunesClient.API_URL + '/' + tuneId, 'GET', NgenicTunesClient.ACCESS_TOKEN);
+    static async getTune(tuneId: string) {
+        return await NgenicTunesClient.sendHttpRequest<Tune>(NgenicTunesClient.API_URL + '/' + tuneId, 'GET', NgenicTunesClient.ACCESS_TOKEN);
     }
 
-    static async getControllerUuid(tuneId) {
+    static async getControllerUuid(tuneId: string) {
         const tune = await NgenicTunesClient.getTune(tuneId);
 
         for (let i = 0; i < tune.gateway.children.length; i++) {
@@ -117,42 +124,43 @@ module.exports = class NgenicTunesClient {
         }
     }
 
-    static async getControlSettings(tuneId) {
+    static async getControlSettings(tuneId: string) {
         const url = NgenicTunesClient.API_URL + '/' + tuneId + '/controlsettings';
-        return await NgenicTunesClient.sendHttpRequest(url, 'GET', NgenicTunesClient.ACCESS_TOKEN);
+        return await NgenicTunesClient.sendHttpRequest<ControlSettings>(url, 'GET', NgenicTunesClient.ACCESS_TOKEN);
     }
 
-    static async setControlSettings(tuneId, controlSettings) {
+    static async setControlSettings(tuneId: string, controlSettings: Partial<ControlSettings>) {
         const url = NgenicTunesClient.API_URL + '/' + tuneId + '/controlsettings';
         await NgenicTunesClient.sendHttpRequest(url, 'PUT', NgenicTunesClient.ACCESS_TOKEN, controlSettings);
     }
 
-    static async getNodeMeasurementLatest(tuneId, nodeId, measurementType) {
+    static async getNodeMeasurementLatest(tuneId: string, nodeId: string | undefined, measurementType: MeasurementQuery) {
         const url = NgenicTunesClient.API_URL + '/' + tuneId + '/measurements/' + nodeId + '/latest';
-        return await NgenicTunesClient.sendHttpRequest(url, 'GET', NgenicTunesClient.ACCESS_TOKEN, null, measurementType);
-    };
-    
-    static async getNodeMeasurement(tuneId, nodeId, measurementType) {
+        return await NgenicTunesClient.sendHttpRequest<Measurement | null>(url, 'GET', NgenicTunesClient.ACCESS_TOKEN, null, measurementType);
+    }
+
+    static async getNodeMeasurement(tuneId: string, nodeId: string, measurementType: MeasurementQuery) {
         const url = NgenicTunesClient.API_URL + '/' + tuneId + '/measurements/' + nodeId;
-        return await NgenicTunesClient.sendHttpRequest(url, 'GET', NgenicTunesClient.ACCESS_TOKEN, null, measurementType);
-    };
-    
-    static async getTypeOfMeasurement(tuneId, nodeId) {
+        return await NgenicTunesClient.sendHttpRequest<Measurement[] | null>(url, 'GET', NgenicTunesClient.ACCESS_TOKEN, null, measurementType);
+    }
+
+    static async getTypeOfMeasurement(tuneId: string, nodeId: string) {
         const url = NgenicTunesClient.API_URL + '/' + tuneId + '/measurements/' + nodeId + '/types';
-        return await NgenicTunesClient.sendHttpRequest(url, 'GET', NgenicTunesClient.ACCESS_TOKEN);
+        return await NgenicTunesClient.sendHttpRequest<string[]>(url, 'GET', NgenicTunesClient.ACCESS_TOKEN);
     }
 
-    static async getRooms(tuneId) {
+    static async getRooms(tuneId: string) {
         const url = NgenicTunesClient.API_URL + '/' + tuneId + '/rooms';
-        return await NgenicTunesClient.sendHttpRequest(url, 'GET', NgenicTunesClient.ACCESS_TOKEN);
+        return await NgenicTunesClient.sendHttpRequest<Room[]>(url, 'GET', NgenicTunesClient.ACCESS_TOKEN);
     }
 
-    static async setRooms(tuneId, rooms) {
+    static async setRooms(tuneId: string, rooms: Room[]) {
         const url = NgenicTunesClient.API_URL + '/' + tuneId + '/rooms';
         await NgenicTunesClient.sendHttpRequest(url, 'PUT', NgenicTunesClient.ACCESS_TOKEN, rooms);
     }
 
-    static async getRoomTargetTemperature(tuneId) {
+    // Tune has one house target. Read the first active room and write all rooms.
+    static async getRoomTargetTemperature(tuneId: string) {
         const rooms = await NgenicTunesClient.getRooms(tuneId);
 
         for (let i = 0; i < rooms.length; i++) {
@@ -164,7 +172,7 @@ module.exports = class NgenicTunesClient {
         throw new Error('No room with active control found');
     }
 
-    static async setTargetTemperature(tuneId, targetTemperature) {
+    static async setTargetTemperature(tuneId: string, targetTemperature: number) {
         const rooms = await NgenicTunesClient.getRooms(tuneId);
 
         for (let i = 0; i < rooms.length; i++) {
@@ -174,7 +182,7 @@ module.exports = class NgenicTunesClient {
         await NgenicTunesClient.setRooms(tuneId, rooms);
     }
 
-    static async getActiveControl(tuneId, nodeId) {
+    static async getActiveControl(tuneId: string, nodeId: string) {
         const rooms = await NgenicTunesClient.getRooms(tuneId);
 
         for (let i = 0; i < rooms.length; i++) {
@@ -186,7 +194,7 @@ module.exports = class NgenicTunesClient {
         throw new Error('No room with node ID found');
     }
 
-    static async setActiveControl(tuneId, nodeId, activeControl) {
+    static async setActiveControl(tuneId: string, nodeId: string, activeControl: boolean) {
         const rooms = await NgenicTunesClient.getRooms(tuneId);
         let numOfActiveControls = 0;
 
@@ -211,83 +219,85 @@ module.exports = class NgenicTunesClient {
         }
     }
 
-    static async getSetpointSchedules(tuneId) {
+    static async getSetpointSchedules(tuneId: string) {
         const url = NgenicTunesClient.API_URL + '/' + tuneId + '/setpointschedules';
-        return await NgenicTunesClient.sendHttpRequest(url, 'GET', NgenicTunesClient.ACCESS_TOKEN);
+        return await NgenicTunesClient.sendHttpRequest<SetpointSchedule[]>(url, 'GET', NgenicTunesClient.ACCESS_TOKEN);
     }
 
-    static async getNodeTemperature(tuneId, nodeId) {
+    static async getNodeTemperature(tuneId: string, nodeId: string | undefined) {
         return await NgenicTunesClient.getNodeMeasurementLatest(tuneId, nodeId, {type: 'temperature_C'});
     }
 
-    static async getNodeHumidity(tuneId, nodeId) {
+    static async getNodeHumidity(tuneId: string, nodeId: string) {
         return await NgenicTunesClient.getNodeMeasurementLatest(tuneId, nodeId, {type: 'humidity_relative_percent'});
     }
 
-    static async getNodeControlValue(tuneId, nodeId) {
+    static async getNodeControlValue(tuneId: string, nodeId: string | undefined) {
         return await NgenicTunesClient.getNodeMeasurementLatest(tuneId, nodeId, {type: 'control_value_C'});
     }
 
-    static async getNodeProcessValue(tuneId, nodeId) {
+    static async getNodeProcessValue(tuneId: string, nodeId: string | undefined) {
         return await NgenicTunesClient.getNodeMeasurementLatest(tuneId, nodeId, {type: 'process_value_C'});
     }
 
-    static async getNodeSetpoint(tuneId, nodeId) {
+    static async getNodeSetpoint(tuneId: string, nodeId: string | undefined) {
         return await NgenicTunesClient.getNodeMeasurementLatest(tuneId, nodeId, {type: 'setpoint_value_C'});
     }
 
-    static async getNodePower(tuneId, nodeId) {
+    static async getNodePower(tuneId: string, nodeId: string) {
         return await NgenicTunesClient.getNodeMeasurementLatest(tuneId, nodeId, {type: 'power_kW'});
     }
 
-    static async getNodeProducedPower(tuneId, nodeId) {
+    static async getNodeProducedPower(tuneId: string, nodeId: string) {
         return await NgenicTunesClient.getNodeMeasurementLatest(tuneId, nodeId, {type: 'produced_power_kW'});
     }
 
-    static async getNodeCurrentL1(tuneId, nodeId) {
+    static async getNodeCurrentL1(tuneId: string, nodeId: string) {
         return await NgenicTunesClient.getNodeMeasurementLatest(tuneId, nodeId, {type: 'L1_current_A'});
     }
 
-    static async getNodeCurrentL2(tuneId, nodeId) {
+    static async getNodeCurrentL2(tuneId: string, nodeId: string) {
         return await NgenicTunesClient.getNodeMeasurementLatest(tuneId, nodeId, {type: 'L2_current_A'});
     }
 
-    static async getNodeCurrentL3(tuneId, nodeId) {
+    static async getNodeCurrentL3(tuneId: string, nodeId: string) {
         return await NgenicTunesClient.getNodeMeasurementLatest(tuneId, nodeId, {type: 'L3_current_A'});
     }
 
-    static async getNodeImportedEnergy(tuneId, nodeId, startTime, endTime) {
-        return await NgenicTunesClient.getNodeMeasurement(tuneId, nodeId, {from: startTime, to: endTime, type: 'energy_kWH'});
+    static async getNodeImportedEnergy(tuneId: string, nodeId: string, startTime: string | null, endTime: string) {
+        return await NgenicTunesClient.getNodeMeasurement(tuneId, nodeId, {from: String(startTime), to: endTime, type: 'energy_kWH'});
     }
 
-    static async getNodeExportedEnergy(tuneId, nodeId, startTime, endTime) {
-        return await NgenicTunesClient.getNodeMeasurement(tuneId, nodeId, {from: startTime, to: endTime, type: 'produced_energy_kWH'});
+    static async getNodeExportedEnergy(tuneId: string, nodeId: string, startTime: string | null, endTime: string) {
+        return await NgenicTunesClient.getNodeMeasurement(tuneId, nodeId, {from: String(startTime), to: endTime, type: 'produced_energy_kWH'});
     }
 
-    static async getNodeStatus (tuneId, nodeId) {
+    static async getNodeStatus(tuneId: string, nodeId: string | undefined) {
         const url = NgenicTunesClient.API_URL + '/' + tuneId + '/nodestatus';
-        const nodeStatus = await NgenicTunesClient.sendHttpRequest(url, 'GET', NgenicTunesClient.ACCESS_TOKEN);
-    
+        const nodeStatus = await NgenicTunesClient.sendHttpRequest<NodeStatus[]>(url, 'GET', NgenicTunesClient.ACCESS_TOKEN);
+
         for (let i = 0; i < nodeStatus.length; i++) {
             if (nodeStatus[i].nodeUuid === nodeId) {
                 return nodeStatus[i];
             }
         }
     }
-    
-    static async getNodeBatteryStatus(tuneId, nodeId) {
+
+    static async getNodeBatteryStatus(tuneId: string, nodeId: string) {
         const nodeStatus = await NgenicTunesClient.getNodeStatus(tuneId, nodeId);
-        
+
         if (nodeStatus !== undefined) {
             return {battery: nodeStatus.battery, maxBattery: nodeStatus.maxBattery};
         }
     }
 
-    static async getNodeRadioStatus(tuneId, nodeId) {
+    static async getNodeRadioStatus(tuneId: string, nodeId: string) {
         const nodeStatus = await NgenicTunesClient.getNodeStatus(tuneId, nodeId);
-        
+
         if (nodeStatus !== undefined) {
             return {radioStatus: nodeStatus.radioStatus, maxRadioStatus: nodeStatus.maxRadioStatus};
         }
     }
 }
+
+export = NgenicTunesClient;

@@ -3,14 +3,20 @@
   "version": "1.0.0",
   "main": "app.js",
   "scripts": {
-    "test": "node --test tests/*.test.js",
-    "test:tune": "node --test tests/tune-no-content.test.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "package": "homey app build && npm ls --prefix .homeybuild --omit=dev --all",
+    "test": "npm run build && node --test tests/*.test.js",
+    "test:tune": "npm run build && node --test tests/tune-no-content.test.js",
     "test:diagnostics": "node --test tests/diagnose-ngenic.test.js",
     "diagnose": "node scripts/diagnose-ngenic.js",
     "validate": "homey app validate --level publish"
   },
   "devDependencies": {
-    "@types/homey": "npm:homey-apps-sdk-v3-types@^0.3.10"
+    "@types/homey": "npm:homey-apps-sdk-v3-types@^0.3.10",
+    "@types/luxon": "^3.6.2",
+    "@types/node": "^16.18.126",
+    "typescript": "^5.9.3"
   },
   "dependencies": {
     "luxon": "^3.6.1",

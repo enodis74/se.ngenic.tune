@@ -1,21 +1,14 @@
-'use strict';
+import { Device } from 'homey';
+import NgenicTunesClient = require('../../lib/NgenicTunesClient');
+import { addMissingCapabilities, readMeasurement, updateNodeStatus, energyPeriods } from '../../lib/deviceCapabilities';
+import type { NodeData, TuneHomey, UpdateCallback } from '../../lib/devices';
 
-const Homey = require('homey');
-const NgenicTunesClient = require('../../lib/NgenicTunesClient');
-const { addMissingCapabilities, readMeasurement, updateNodeStatus, energyPeriods } = require('../../lib/deviceCapabilities');
+class MyTrackOptoDevice extends Device {
+  declare homey: TuneHomey;
+  declare getData: () => NodeData;
+  private updateStateCallback?: UpdateCallback;
 
-module.exports = class MyTrackOptoDevice extends Homey.Device {
-
-  /*
-   * TRACK_OPTO_EXTRA_DATA_UPDATE_INTERVAL is used to update
-   * non-realtime critical capabilities such as signal strength
-   * and imported energy. This data is updated every 20th
-   * call to updateState, giving an update frequency of once every
-   * 15 minutes for systems with maximum one Track device. If more Track
-   * devices are installed all capabilities will be reported more seldom.
-   * 
-   * This is to avoid flooding the Ngenic API with requests.
-   */
+  // Read slow data on the first update and then every 20 Track turns.
   static TRACK_OPTO_EXTRA_DATA_UPDATE_INTERVAL = 20;
 
   updateCounter = 0;
@@ -47,9 +40,6 @@ module.exports = class MyTrackOptoDevice extends Homey.Device {
     this.log('updateState completed');
   }
 
-  /**
-   * onInit is called when the device is initialized.
-   */
   async onInit() {
     this.log('Track Opto device has been initialized');
     await addMissingCapabilities(this);
@@ -59,40 +49,22 @@ module.exports = class MyTrackOptoDevice extends Homey.Device {
     await this.updateState().catch(error => this.error('Error:', error));
   }
 
-  /**
-   * onAdded is called when the user adds the device, called just after pairing.
-   */
   async onAdded() {
     this.log('Track Opto device has been added');
   }
 
-  /**
-   * onSettings is called when the user updates the device's settings.
-   * @param {object} event the onSettings event data
-   * @param {object} event.oldSettings The old settings object
-   * @param {object} event.newSettings The new settings object
-   * @param {string[]} event.changedKeys An array of keys changed since the previous version
-   * @returns {Promise<string|void>} return a custom message that will be displayed
-   */
-  async onSettings({ oldSettings, newSettings, changedKeys }) {
+  async onSettings() {
     this.log('Track Opto device settings where changed');
   }
 
-  /**
-   * onRenamed is called when the user updates the device's name.
-   * This method can be used this to synchronise the name to the device.
-   * @param {string} name The new name
-   */
-  async onRenamed(name) {
+  async onRenamed(name: string) {
     this.log('Track Opto device was renamed');
   }
 
-  /**
-   * onDeleted is called when the user deleted the device.
-   */
   async onDeleted() {
     this.log('Track Opto device has been deleted');
     this.homey.app.unregisterTrackUpdateCallback(this.updateStateCallback);
   }
+}
 
-};
+export = MyTrackOptoDevice;

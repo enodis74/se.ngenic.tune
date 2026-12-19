@@ -1,19 +1,26 @@
-'use strict';
+import { App } from 'homey';
+import NgenicTunesClient = require('./lib/NgenicTunesClient');
+import CircularList = require('./lib/CircularList');
+import TimeSupport = require('./lib/TimeSupport');
+import { updateTemperature, updateHumidity } from './lib/deviceCapabilities';
+import type { UpdateCallback } from './lib/devices';
+import type SensorDevice = require('./drivers/sensor/device');
+import type OutdoorDevice = require('./drivers/outdoor-sensor/device');
+import type TuneDevice = require('./drivers/tune/device');
 
-const Homey = require('homey');
-const NgenicTunesClient = require('./lib/NgenicTunesClient');
-const CircularList = require('./lib/CircularList');
-const TimeSupport = require('./lib/TimeSupport');
-const { updateTemperature, updateHumidity } = require('./lib/deviceCapabilities');
+type TemperatureOffset = { device: SensorDevice | OutdoorDevice; temperature_offset: number };
+type HumidityOffset = { device: SensorDevice; humidity_offset: number };
+type SpotPriceFactor = { device: TuneDevice; factor_index: number };
 
-module.exports = class NgenicTunesApp extends Homey.App {
+class NgenicTunesApp extends App {
+  private declare deviceList: CircularList;
+  private declare trackList: CircularList;
+  private interval?: NodeJS.Timeout;
+  declare timeSupport: TimeSupport;
 
   static UPDATE_INTERVAL = 60000; // Call a device "updateState" every minute
   static TRACK_UPDATE_INTERVAL = 45000; // Call a track device "updateState" every 45 seconds
 
-  /**
-   * onInit is called when the app is initialized.
-   */
   async onInit() {
     this.log('Ngenic Tune has been initialized');
     this.deviceList = new CircularList();
@@ -21,7 +28,7 @@ module.exports = class NgenicTunesApp extends Homey.App {
     this.timeSupport = new TimeSupport(this.homey);
     NgenicTunesClient.setAccessToken(this.homey.settings.get('accessToken'));
 
-    this.homey.settings.on('set', (key) => {
+    this.homey.settings.on('set', (key: string) => {
       this.log(`Setting changed: ${key}`);
 
       if (key === 'accessToken') {
@@ -63,13 +70,7 @@ module.exports = class NgenicTunesApp extends Homey.App {
     }, NgenicTunesApp.TRACK_UPDATE_INTERVAL);
   }
 
-  /**
-   * registerUpdateCallback registers a callback function that will be called
-   * when an updateState timeout occurs.
-   * 
-   * @param {Function} callback - The callback function to register.
-   */
-  registerUpdateCallback(callback) {
+  registerUpdateCallback(callback: UpdateCallback) {
     if (typeof callback === 'function') {
       this.deviceList.add(callback);
     } else {
@@ -77,12 +78,7 @@ module.exports = class NgenicTunesApp extends Homey.App {
     }
   }
 
-  /**
-   * unregisterUpdateCallback unregisters a previously registered update callback.
-   * 
-   * @param {Function} callback - The callback function to unregister.
-   */
-  unregisterUpdateCallback(callback) {
+  unregisterUpdateCallback(callback: UpdateCallback | undefined) {
     if (typeof callback === 'function') {
       this.deviceList.remove(callback);
     } else {
@@ -90,13 +86,7 @@ module.exports = class NgenicTunesApp extends Homey.App {
     }
   }
 
-  /**
-   * registerTrackUpdateCallback registers a callback function that will be called
-   * when an updateState timeout occurs for a Track device.
-   * 
-   * @param {Function} callback - The callback function to register.
-   */
-  registerTrackUpdateCallback(callback) {
+  registerTrackUpdateCallback(callback: UpdateCallback) {
     if (typeof callback === 'function') {
       this.trackList.add(callback);
     } else {
@@ -104,12 +94,7 @@ module.exports = class NgenicTunesApp extends Homey.App {
     }
   }
 
-  /**
-   * unregisterTrackUpdateCallback unregisters a previously registered update callback.
-   * 
-   * @param {Function} callback - The callback function to unregister.
-   */
-  unregisterTrackUpdateCallback(callback) {
+  unregisterTrackUpdateCallback(callback: UpdateCallback | undefined) {
     if (typeof callback === 'function') {
       this.trackList.remove(callback);
     } else {
@@ -117,13 +102,8 @@ module.exports = class NgenicTunesApp extends Homey.App {
     }
   }
 
-  /**
-   * registerOutdoorSensorFlowCardActions registers the run listeners for the flow
-   * card that set the temperature offset.
-   * 
-   */
   registerOutdoorSensorFlowCardActions() {
-    this.homey.flow.getActionCard('set_outdoor_sensor_temperature_offset').registerRunListener(async (args, state) => {
+    this.homey.flow.getActionCard('set_outdoor_sensor_temperature_offset').registerRunListener(async (args: TemperatureOffset) => {
       try {
         const value = Number(args.temperature_offset);
         if (!Number.isFinite(value)) return false;
@@ -138,15 +118,9 @@ module.exports = class NgenicTunesApp extends Homey.App {
     });
   }
 
-  /**
-   * registerSensorFlowCardActions registers the run listeners for the flow
-   * cards that activate or deactivate the use of a specific room sensor for
-   * control of the system. Note that the flow card will fail if trying to
-   * deactivate a sensor that is the only active sensor for the system.
-   * 
-   */
+  // Ngenic requires at least one active room sensor.
   registerSensorFlowCardActions() {
-    this.homey.flow.getActionCard('activate_sensor').registerRunListener(async (args, state) => {
+    this.homey.flow.getActionCard('activate_sensor').registerRunListener(async (args: { device: SensorDevice }) => {
       try {
         await NgenicTunesClient.setActiveControl(args.device.getData().tuneId, args.device.getData().id, true);
         await args.device.setSettings({ 'active_control': true });
@@ -157,7 +131,7 @@ module.exports = class NgenicTunesApp extends Homey.App {
       }
     });
 
-    this.homey.flow.getActionCard('deactivate_sensor').registerRunListener(async (args, state) => {
+    this.homey.flow.getActionCard('deactivate_sensor').registerRunListener(async (args: { device: SensorDevice }) => {
       try {
         await NgenicTunesClient.setActiveControl(args.device.getData().tuneId, args.device.getData().id, false);
         await args.device.setSettings({ 'active_control': false });
@@ -168,7 +142,7 @@ module.exports = class NgenicTunesApp extends Homey.App {
       }
     });
 
-    this.homey.flow.getActionCard('set_sensor_temperature_offset').registerRunListener(async (args, state) => {
+    this.homey.flow.getActionCard('set_sensor_temperature_offset').registerRunListener(async (args: TemperatureOffset) => {
       try {
         const value = Number(args.temperature_offset);
         if (!Number.isFinite(value)) return false;
@@ -182,7 +156,7 @@ module.exports = class NgenicTunesApp extends Homey.App {
       }
     });
 
-    this.homey.flow.getActionCard('set_sensor_humidity_offset').registerRunListener(async (args, state) => {
+    this.homey.flow.getActionCard('set_sensor_humidity_offset').registerRunListener(async (args: HumidityOffset) => {
       try {
         const value = Number(args.humidity_offset);
         if (!Number.isFinite(value)) return false;
@@ -197,14 +171,8 @@ module.exports = class NgenicTunesApp extends Homey.App {
     });
   }
 
-  /**
-   * registerTuneFlowCardActions registers the run listeners for the flow
-   * cards that activate or deactivate the "control on spot price" setting,
-   * and the card for setting the spot price factor index.
-   * 
-   */
   registerTuneFlowCardActions() {
-    this.homey.flow.getActionCard('activate_control_on_spot_price').registerRunListener(async (args, state) => {
+    this.homey.flow.getActionCard('activate_control_on_spot_price').registerRunListener(async (args: { device: TuneDevice }) => {
       try {
         await NgenicTunesClient.setControlSettings(args.device.getData().id, { 'controlOnSpotPrice': true });
         await args.device.setSettings({ 'control_on_spot_price': true });
@@ -215,7 +183,7 @@ module.exports = class NgenicTunesApp extends Homey.App {
       }
     });
 
-    this.homey.flow.getActionCard('deactivate_control_on_spot_price').registerRunListener(async (args, state) => {
+    this.homey.flow.getActionCard('deactivate_control_on_spot_price').registerRunListener(async (args: { device: TuneDevice }) => {
       try {
         await NgenicTunesClient.setControlSettings(args.device.getData().id, { 'controlOnSpotPrice': false });
         await args.device.setSettings({ 'control_on_spot_price': false });
@@ -226,7 +194,7 @@ module.exports = class NgenicTunesApp extends Homey.App {
       }
     });
 
-    this.homey.flow.getActionCard('set_spot_price_factor_index').registerRunListener(async (args, state) => {
+    this.homey.flow.getActionCard('set_spot_price_factor_index').registerRunListener(async (args: SpotPriceFactor) => {
       try {
         await NgenicTunesClient.setControlSettings(args.device.getData().id, { 'spotPriceFactorIndex': args.factor_index });
         await args.device.setSettings({ 'spot_price_factor_index': args.factor_index });
@@ -237,4 +205,6 @@ module.exports = class NgenicTunesApp extends Homey.App {
       }
     });
   }
-};
+}
+
+export = NgenicTunesApp;

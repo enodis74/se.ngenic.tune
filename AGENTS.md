@@ -13,10 +13,13 @@
 
 ## Structure
 
-- This is a Homey SDK v3 app written in CommonJS JavaScript.
-- `app.js` manages settings, polling and app-level Flow actions.
-- `drivers/*/device.js` updates device capabilities; `driver.js` handles pairing.
-- `lib/NgenicTunesClient.js` is the shared Ngenic API client. It imports node-fetch dynamically.
+- This Homey SDK v3 app uses strict TypeScript with CommonJS entry points.
+- `app.ts` manages settings, polling and app-level Flow actions.
+- `drivers/*/device.ts` updates capabilities and `driver.ts` handles pairing.
+- `lib/NgenicTunesClient.ts` is the shared API client. `lib/ngenic.ts` describes
+  Ngenic responses and `lib/devices.d.ts` defines Homey device and callback types.
+- Keep ES2021 output and Node16 module handling for older supported firmware.
+  Preserve the native dynamic import of the ESM-only `node-fetch` package.
 - Edit manifest sources in `.homeycompose/` and `drivers/*/*.compose.json`.
   The Homey CLI generates the root `app.json`; do not edit it directly.
 - The Homey release version lives in `.homeycompose/app.json`, with release notes
@@ -25,13 +28,18 @@
 ## Verification
 
 - Use Node.js 22 for local development and `npm ci` to install locked dependencies.
-- `npm test` runs all offline tests.
-- `npm run test:tune` checks missing measurements and continued device updates.
-- `npm run test:diagnostics` checks the standalone diagnostic script.
-- `npm run validate` runs Homey CLI validation at the publish level.
-- Run relevant tests for behavioral changes and publish-level validation for
-  release preparation. Tests use fake credentials and simulated responses;
-  Tune tests need permission to listen on a loopback HTTP port.
+- `npm run typecheck` runs strict type checking without emitting files.
+- `npm run build` compiles the runtime to `.homeybuild/`. The Homey CLI also
+  calls this script during packaging. Keep it free of cleanup and CLI calls.
+- `npm test` runs all offline tests. `npm run test:tune` runs the Tune subset.
+  Both compile first and load the emitted JavaScript. Use fake credentials
+  and simulated responses. Tune tests require a loopback HTTP port.
+- `npm run test:diagnostics` checks the standalone JavaScript diagnostic script.
+- For packaging, run `npm run validate` for publish-level Homey CLI validation,
+  then `npm run package` to build and check the production dependency tree.
+  Validation alone can leave `.homeybuild/` without runtime dependencies.
+  Inspect the generated app, all driver and device modules, shared libraries
+  and packaged dependencies before deployment.
 
 ## API and device behavior
 

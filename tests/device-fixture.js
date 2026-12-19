@@ -8,14 +8,14 @@ const vm = require('node:vm');
 // Load the real device or app with only the Homey methods used by these tests.
 function loadModule(file, client) {
   const mod = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), {
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '.homeybuild', file), 'utf8'), {
     module: mod,
     require(name) {
       if (name === 'homey') return { Device: class {}, App: class {} };
       if (name.endsWith('/NgenicTunesClient')) return client;
       if (name.endsWith('/TimeSupport')) return {};
-      if (name.endsWith('/deviceCapabilities')) return require('../lib/deviceCapabilities');
-      if (name === './lib/CircularList') return require('../lib/CircularList');
+      if (name.endsWith('/deviceCapabilities')) return require('../.homeybuild/lib/deviceCapabilities');
+      if (name === './lib/CircularList') return require('../.homeybuild/lib/CircularList');
       throw new Error(`Unexpected module: ${name}`);
     },
   }, { filename: file });

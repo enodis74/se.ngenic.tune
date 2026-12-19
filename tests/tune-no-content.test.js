@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const http = require('node:http');
 const { once } = require('node:events');
-const Client = require('../lib/NgenicTunesClient');
+const Client = require('../.homeybuild/lib/NgenicTunesClient');
 const { createDevice: createHomeyDevice } = require('./device-fixture');
 
 async function withApi(measurementResponse, run) {

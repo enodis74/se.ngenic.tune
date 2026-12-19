@@ -1,11 +1,13 @@
-'use strict';
+import { Device } from 'homey';
+import NgenicTunesClient = require('../../lib/NgenicTunesClient');
+import { addMissingCapabilities, readMeasurement, updateNodeStatus } from '../../lib/deviceCapabilities';
+import type { TuneData, TuneHomey, UpdateCallback, SettingsChange, TuneSettings } from '../../lib/devices';
 
-const Homey = require('homey');
-
-const NgenicTunesClient = require('../../lib/NgenicTunesClient');
-const { addMissingCapabilities, readMeasurement, updateNodeStatus } = require('../../lib/deviceCapabilities');
-
-module.exports = class MyTuneDevice extends Homey.Device {
+class MyTuneDevice extends Device {
+  declare homey: TuneHomey;
+  declare getData: () => TuneData;
+  declare setSettings: (settings: Partial<TuneSettings>) => Promise<void>;
+  private updateStateCallback?: UpdateCallback;
 
   async updateState() {
     try {
@@ -47,9 +49,6 @@ module.exports = class MyTuneDevice extends Homey.Device {
     }
   }
 
-  /**
-   * onInit is called when the device is initialized.
-   */
   async onInit() {
     this.log('Tune device has been initialized');
     await addMissingCapabilities(this);
@@ -57,7 +56,7 @@ module.exports = class MyTuneDevice extends Homey.Device {
     this.updateStateCallback = this.updateState.bind(this);
     this.homey.app.registerUpdateCallback(this.updateStateCallback);
 
-    this.registerCapabilityListener('target_temperature', async (value) => {
+    this.registerCapabilityListener('target_temperature', async (value: number) => {
       try {
         await NgenicTunesClient.setTargetTemperature(this.getData().id, value);
       } catch {
@@ -66,24 +65,13 @@ module.exports = class MyTuneDevice extends Homey.Device {
     });
   }
 
-  /**
-   * onAdded is called when the user adds the device, called just after pairing.
-   */
   async onAdded() {
     this.log('Tune device has been added');
   }
 
-  /**
-   * onSettings is called when the user updates the device's settings.
-   * @param {object} event the onSettings event data
-   * @param {object} event.oldSettings The old settings object
-   * @param {object} event.newSettings The new settings object
-   * @param {string[]} event.changedKeys An array of keys changed since the previous version
-   * @returns {Promise<string|void>} return a custom message that will be displayed
-   */
-  async onSettings({ oldSettings, newSettings, changedKeys }) {
+  async onSettings({ newSettings, changedKeys }: SettingsChange<TuneSettings>) {
     const controlSettings = await NgenicTunesClient.getControlSettings(this.getData().id);
-    
+
     if (changedKeys.includes('control_on_spot_price')) {
       controlSettings.controlOnSpotPrice = newSettings.control_on_spot_price;
     }
@@ -95,20 +83,14 @@ module.exports = class MyTuneDevice extends Homey.Device {
     await NgenicTunesClient.setControlSettings(this.getData().id, controlSettings);
   }
 
-  /**
-   * onRenamed is called when the user updates the device's name.
-   * This method can be used this to synchronise the name to the device.
-   * @param {string} name The new name
-   */
-  async onRenamed(name) {
+  async onRenamed(name: string) {
     this.log('Tune device was renamed');
   }
 
-  /**
-   * onDeleted is called when the user deleted the device.
-   */
   async onDeleted() {
     this.log('Tune device has been deleted');
     this.homey.app.unregisterUpdateCallback(this.updateStateCallback);
   }
-};
+}
+
+export = MyTuneDevice;
