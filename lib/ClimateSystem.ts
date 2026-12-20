@@ -1,5 +1,6 @@
 import Client = require('./NgenicTunesClient');
 import { measurementValue, optionalData } from './deviceCapabilities';
+import { CLIMATE_STATUS_EVERY } from './polling';
 import type { ControlSettings, Measurement, NodeStatus, Room, SetpointSchedule } from './ngenic';
 import type TuneDevice = require('../drivers/tune/device');
 import type SensorDevice = require('../drivers/sensor/device');
@@ -22,7 +23,7 @@ type Reading = ReturnType<typeof reading>;
 
 export class ClimateSystem {
   readonly devices = new Set<ClimateDevice>();
-  initialUpdate?: NodeJS.Timeout;
+  private statusTurn = 0;
   metadata?: Metadata;
   temperatures = new Map<string, Reading>();
   humidities = new Map<string, Reading>();
@@ -75,21 +76,43 @@ export class ClimateSystem {
     return statuses;
   }
 
-  // Share each request (including failures) only within this pass. Device updates
-  // keep their own error boundaries, so a failed controller read need not stop sensors.
-  createPoll() {
+  addDevice(device: ClimateDevice) {
+    this.devices.add(device);
+    if (device.climateType !== 'outdoor') this.statusTurn = 0;
+  }
+
+  private requiredNodes() {
     const temperatureNodes = new Set<string>();
     const indoorNodes = new Set<string>();
     const statusNodes = new Set<string>();
     let hasTune = false;
+    let hasController = false;
     for (const device of this.devices) {
       const id = device.climateType === 'tune' ? device.getData().controllerId : device.getData().id;
-      if (device.climateType === 'tune') hasTune = true;
+      if (device.climateType === 'tune') {
+        hasTune = true;
+        hasController = !!id;
+      }
       if (!id) continue;
       temperatureNodes.add(id);
       if (device.climateType === 'sensor') indoorNodes.add(id);
       if (device.climateType !== 'outdoor') statusNodes.add(id);
     }
+    return { hasTune, hasController, temperatureNodes, indoorNodes, statusNodes };
+  }
+
+  get requestsPerUpdate() {
+    const { hasTune, hasController, temperatureNodes, indoorNodes, statusNodes } = this.requiredNodes();
+    const metadata = hasTune || indoorNodes.size ? 1 : 0;
+    const measurements = (temperatureNodes.size ? 1 : 0) + (indoorNodes.size ? 1 : 0) + (hasController ? 3 : 0);
+    return metadata + measurements + (statusNodes.size ? 1 / CLIMATE_STATUS_EVERY : 0);
+  }
+
+  // Share each request (including failures) only within this pass. Device updates
+  // keep their own error boundaries, so a failed controller read need not stop sensors.
+  createPoll() {
+    const { hasTune, temperatureNodes, indoorNodes, statusNodes } = this.requiredNodes();
+    const statusDue = this.statusTurn++ % CLIMATE_STATUS_EVERY === 0;
 
     // Drop readings that no remaining device will refresh.
     if (!indoorNodes.size) this.humidities.clear();
@@ -116,10 +139,14 @@ export class ClimateSystem {
         this.humidities = await humidity;
         return this.humidities.get(id)?.value ?? null;
       },
-      status: async (id: string | undefined) => {
+      status: (id: string | undefined) => {
         if (!id) return undefined;
+        if (!statusDue) {
+          const cached = this.statuses.get(id);
+          return cached && Promise.resolve(cached);
+        }
         statuses ??= this.readStatuses(statusNodes);
-        return (await statuses).get(id);
+        return statuses.then(rows => rows.get(id));
       },
       setpoint: async (id: string | undefined) => {
         this.setpoint = reading(id ? await optionalData(Client.getNodeSetpoint(this.id, id)) : null);

@@ -41,8 +41,10 @@ function percentage(value: number | null | undefined, maximum: number | null | u
 }
 
 export async function updateNodeStatus(
-  device: Device, request: Promise<NodeStatus | undefined>, { rawBatteryFallback = false } = {},
+  device: Device, request: Promise<NodeStatus | undefined> | undefined, { rawBatteryFallback = false } = {},
 ) {
+  // No scheduled read and no cached status. Leave the published values alone.
+  if (!request) return;
   const status = await optionalData(request);
   if (device.hasCapability('measure_battery')) {
     // Track Opto uses the raw battery value when there is no positive maximum.

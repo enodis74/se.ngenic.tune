@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const Client = require('../.homeybuild/lib/NgenicTunesClient');
+const { climateRotationMs, trackRequestsPerHour } = require('../.homeybuild/lib/polling');
 const { createDevice, loadModule } = require('./device-fixture');
 
 const temperature = 'temperature_C';
@@ -13,6 +14,8 @@ const row = (uuid, measurementType, value) => ({
 
 async function installation(t) {
   const calls = [];
+  let now = Date.UTC(2025, 0, 1);
+  t.mock.method(Date, 'now', () => now);
   const rooms = [
     { nodeUuid: 'a', name: 'Room A', activeControl: false, targetTemperature: 18 },
     { nodeUuid: 'b', name: 'Room B', activeControl: true, targetTemperature: 21 },
@@ -21,20 +24,21 @@ async function installation(t) {
     [temperature]: [row('c', temperature, 0), row('b', temperature, 22), row('a', temperature, 20)],
     [humidity]: [row('b', humidity, 45), row('a', humidity, 0)],
   };
+  const statuses = ['b', 'c', 'a', 'other'].map((nodeUuid, i) =>
+    ({ nodeUuid, battery: i, maxBattery: 4, radioStatus: 1, maxRadioStatus: 2, extra: true }));
   t.mock.method(Client, 'sendHttpRequest', async (url, method, token, body, query) => {
     assert.equal(method, 'GET');
     const path = url.slice(Client.API_URL.length);
     const type = query?.type;
     calls.push(path + (type ? '?' + type : '') + (query?.from ? '&from=' + query.from : ''));
-    if (path === '/house') return {
+    if (path === '/house' || path === '/second') return {
       rooms, name: 'House',
       controlSettings: { controlOnSpotPrice: true, spotPriceFactorIndex: 2, extra: true },
       setpointSchedules: [{ startTime: 'start', endTime: 'end', extra: true }],
     };
     if (path === '/house/rooms') return rooms;
-    if (path === '/house/nodestatus') return ['b', 'c', 'a', 'other'].map((nodeUuid, i) =>
-      ({ nodeUuid, battery: i, maxBattery: 4, radioStatus: 1, maxRadioStatus: 2, extra: true }));
-    if (path === '/house/measurements/latest') {
+    if (path.endsWith('/nodestatus')) return statuses;
+    if (path.endsWith('/measurements/latest')) {
       if (readings[type] instanceof Error) throw readings[type];
       return readings[type];
     }
@@ -46,7 +50,7 @@ async function installation(t) {
 
   const App = loadModule('app.js', Client);
   const app = new App();
-  const timers = new Set();
+  const timers = new Map();
   const intervals = new Map();
   app.log = () => {};
   app.error = (...args) => assert.fail(args.join(' '));
@@ -54,10 +58,13 @@ async function installation(t) {
     settings: { get: () => 'fake', on() {} },
     flow: { getActionCard: () => ({ registerRunListener() {} }) },
     setInterval: (fn, ms) => intervals.set(ms, fn),
-    setTimeout: fn => { timers.add(fn); return fn; },
+    setTimeout: (fn, delay) => { timers.set(fn, delay); return fn; },
     clearTimeout: fn => timers.delete(fn),
   };
   await app.onInit();
+  Object.assign(app.timeSupport, {
+    getStartOfDayInUTC: () => 'day', getStartOfMonthInUTC: () => 'month', getStartOfYearInUTC: () => 'year',
+  });
   app.timeSupport.inPlanningPeriod = (start, end) => start === 'start' && end === 'end';
   async function add(driver, id, tuneId = 'house') {
     const data = driver === 'tune' ? { id: tuneId, controllerId: id } : { id, tuneId };
@@ -65,14 +72,95 @@ async function installation(t) {
     await device.onInit();
     return device;
   }
-  async function startup() {
-    for (const fn of timers) {
-      timers.delete(fn);
-      await fn();
-    }
+  const delay = () => timers.values().next().value;
+  async function climate() {
+    if (!timers.size) return;
+    assert.equal(timers.size, 1);
+    const [fn, ms] = timers.entries().next().value;
+    timers.delete(fn);
+    now += ms;
+    await fn();
   }
-  return { app, add, calls, readings, startup, climate: intervals.get(120000), track: intervals.get(45000) };
+  async function startup() {
+    for (let i = 0; i < app.climateSystems.size; i++) await climate();
+  }
+  return { app, add, calls, rooms, readings, startup, delay, climate, track: intervals.get(45000) };
 }
+
+test('rotation rounds the complete cost upward and accounts for the shared Track rotation', () => {
+  assert.equal(climateRotationMs([], 0), 0);
+  assert.equal(climateRotationMs([1, 1], 0), 120000);
+  assert.equal(climateRotationMs([5.2], 0), 60000);
+  assert.equal(climateRotationMs([6.2, 6.2], 0), 150000);
+  for (const [han, opto, hourly] of [[0, 0, 0], [1, 0, 436], [0, 1, 100], [1, 1, 268], [2, 0, 436]]) {
+    const track = trackRequestsPerHour(han, opto);
+    assert.equal(track, hourly);
+    assert.equal(climateRotationMs([6.2], track), 90000);
+  }
+});
+
+test('registration changes the interval only when the shared request cost requires it', async t => {
+  const { app, add, calls, rooms, delay, climate } = await installation(t);
+  await add('tune', 'c');
+  await add('outdoor-sensor', 'c');
+  const system = app.climateSystems.get('house');
+  assert.equal(system.requestsPerUpdate, 5.2);
+  assert.equal(delay(), 1000);
+  await climate();
+  assert.equal(calls.splice(0).length, 6);
+  assert.equal(delay(), 60000);
+
+  const sensors = [await add('sensor', 'a')];
+  assert.equal(delay(), 90000);
+  await climate();
+  assert.equal(sensors[0].values.measure_battery, 50);
+  assert.equal(calls.splice(0).length, 7);
+  for (let i = 1; i < 10; i++) {
+    const id = 'room' + i;
+    rooms.push({ nodeUuid: id, activeControl: false, targetTemperature: 21 });
+    sensors.push(await add('sensor', id));
+  }
+  assert.equal(system.requestsPerUpdate, 6.2);
+  assert.equal(delay(), 90000);
+  await climate();
+  assert.equal(calls.length, 7);
+  for (const sensor of sensors) {
+    assert.deepEqual(sensor.errors, []);
+    await sensor.onDeleted();
+  }
+  assert.equal(delay(), 60000);
+});
+
+test('two full systems start 75 seconds apart and keep separate status turns', async t => {
+  const { add, calls, delay, climate } = await installation(t);
+  for (const id of ['house', 'second']) {
+    await add('tune', 'c', id);
+    await add('sensor', 'a', id);
+  }
+  assert.equal(delay(), 1000);
+  for (const [id, count] of [['house', 7], ['second', 7], ['house', 6], ['second', 6]]) {
+    await climate();
+    assert.equal(delay(), 75000);
+    assert.ok(calls.every(path => path.startsWith('/' + id)));
+    assert.equal(calls.splice(0).length, count);
+  }
+});
+
+test('multiple Track devices get a separate startup minute without changing the climate rotation', async t => {
+  const { add, calls, delay, climate, track } = await installation(t);
+  await add('tune', 'c');
+  await add('sensor', 'a');
+  await add('track-han', 'han1');
+  const second = await add('track-han', 'han2');
+  assert.equal(delay(), 61000);
+  await track();
+  assert.equal(calls.splice(0).length, 33);
+  await climate();
+  assert.equal(calls.length, 7);
+  assert.equal(delay(), 90000);
+  await second.onDeleted();
+  assert.equal(delay(), 90000);
+});
 
 test('one complete system shares seven requests, projects metadata and publishes independent readings', async t => {
   const { app, add, calls, startup, climate } = await installation(t);
@@ -110,8 +198,14 @@ test('one complete system shares seven requests, projects metadata and publishes
   assert.equal(system.metadata.schedules[0].extra, undefined);
   assert.equal(system.statuses.get('a').extra, undefined);
   assert.equal(system.statuses.has('other'), false);
-  await climate();
-  assert.deepEqual(calls, expected);
+  const regular = expected.filter(path => !path.endsWith('/nodestatus'));
+  for (let turn = 2; turn <= 11; turn++) {
+    await climate();
+    assert.deepEqual(calls.splice(0), turn === 6 || turn === 11 ? expected : regular);
+    assert.equal(a.values.measure_battery, 50);
+    assert.equal(b.values.measure_battery, 0);
+    assert.equal(tune.values.measure_signal_strength, 50);
+  }
   for (const device of [tune, a, b, outside]) assert.deepEqual(device.errors, []);
 });
 
@@ -123,6 +217,7 @@ test('missing, mismatched and invalid aggregate rows clear independently without
   const expected = ['/house/rooms', '/house/measurements/latest?temperature_C',
     '/house/measurements/latest?humidity_relative_percent', '/house/nodestatus'];
   assert.deepEqual(calls.splice(0), expected);
+  const regular = expected.slice(0, -1);
   assert.equal(a.values.measure_temperature, 20);
   assert.equal(b.values.measure_temperature, 22);
   readings[temperature] = [row('gateway', temperature, 99), row('a', humidity, 77), row('b', temperature, 0)];
@@ -133,7 +228,7 @@ test('missing, mismatched and invalid aggregate rows clear independently without
   assert.equal(b.values.measure_temperature, 0);
   assert.equal(a.values.measure_humidity, null);
   assert.equal(b.values.measure_humidity, null);
-  assert.deepEqual(calls.splice(0), expected);
+  assert.deepEqual(calls.splice(0), regular);
 
   readings[temperature] = Object.assign(new Error('204'), { code: 'NGENIC_NO_CONTENT' });
   readings[humidity] = [row('a', humidity, 0), row('b', humidity, 30)];
@@ -141,7 +236,7 @@ test('missing, mismatched and invalid aggregate rows clear independently without
   assert.equal(b.values.measure_temperature, null);
   assert.equal(a.values.measure_humidity, 0);
   assert.equal(b.values.measure_humidity, 30);
-  assert.deepEqual(calls, expected);
+  assert.deepEqual(calls, regular);
   assert.deepEqual([...a.errors, ...b.errors], []);
 });
 
@@ -165,7 +260,8 @@ test('shared communication failure preserves readings and a later poll recovers'
 });
 
 test('rotation isolates systems, shrinks requests on removal and stops at zero devices', async t => {
-  const { app, add, calls, startup, climate, track } = await installation(t);
+  const { app, add, calls, startup, delay, climate, track } = await installation(t);
+  assert.equal(delay(), undefined);
   await climate();
   await track();
   assert.deepEqual(calls, []);
@@ -181,7 +277,7 @@ test('rotation isolates systems, shrinks requests on removal and stops at zero d
   calls.length = 0;
   await a.onDeleted();
   await climate();
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 5);
   assert.ok(calls.includes('/house/measurements/c/latest?temperature_C'));
   assert.equal(tune.values['measure_temperature.outside'], outside.values.measure_temperature);
   const system = app.climateSystems.get('house');
@@ -203,14 +299,12 @@ test('rotation isolates systems, shrinks requests on removal and stops at zero d
   await climate();
   await track();
   assert.equal(app.climateSystems.size, 0);
+  assert.equal(delay(), undefined);
   assert.deepEqual(calls, []);
 });
 
 test('Track keeps its own 45-second rotation and energy request sequence', async t => {
-  const { app, add, calls, startup, climate, track } = await installation(t);
-  Object.assign(app.timeSupport, {
-    getStartOfDayInUTC: () => 'day', getStartOfMonthInUTC: () => 'month', getStartOfYearInUTC: () => 'year',
-  });
+  const { add, calls, startup, climate, track } = await installation(t);
   const periods = [new Date(0).toISOString(), 'day', 'month', 'year'];
   const hanFast = ['power_kW', 'produced_power_kW', 'L1_current_A', 'L2_current_A', 'L3_current_A']
     .map(type => '/house/measurements/han/latest?' + type);

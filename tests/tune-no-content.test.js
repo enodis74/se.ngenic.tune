@@ -22,7 +22,7 @@ async function withApi(measurementResponse, run) {
       data = [{ nodeUuid: 'controller', battery: 3, maxBattery: 4, radioStatus: 2, maxRadioStatus: 4 }];
     } else if (url.pathname.endsWith('/latest')) {
       const result = measurementResponse(url.searchParams.get('type'));
-      response.writeHead(result.status, { 'Content-Type': 'application/json' });
+      response.writeHead(result.status, { 'Content-Type': 'application/json', ...result.headers });
       response.end(result.body);
       return;
     } else {
@@ -37,7 +37,7 @@ async function withApi(measurementResponse, run) {
   await once(server, 'listening');
   Client.API_URL = `http://127.0.0.1:${server.address().port}/tunes`;
   try {
-    await run();
+    await run(server);
   } finally {
     Client.API_URL = originalUrl;
     await new Promise(resolve => server.close(resolve));
@@ -147,6 +147,49 @@ test('successful API responses do not produce diagnostic logs', async t => {
     assert.equal(measurement.value, 0);
     assert.equal(log.mock.callCount(), 0);
     assert.equal(errorLog.mock.callCount(), 0);
+  });
+});
+
+test('429 pauses reads and thermostat commands across the app until the indicated deadline', async t => {
+  let now = Date.UTC(2025, 0, 1);
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(console, 'error', () => {});
+  const success = { ...validMeasurement, headers: { 'Retry-After': '60' } };
+  let result = success;
+  await withApi(() => result, async server => {
+    let requests = 0;
+    server.on('request', () => requests++);
+    const device = createHomeyDevice('tune', Client);
+    await device.onInit();
+    for (const [headers, delay] of [
+      [() => ({ 'Retry-After': '10' }), 10000],
+      [() => ({ 'Retry-After': new Date(now + 10000).toUTCString() }), 10000],
+      [() => ({ 'X-RateLimit-Reset': new Date(now + 10000).toUTCString() }), 10000],
+      [() => ({}), 60000],
+    ]) {
+      result = { status: 429, headers: headers() };
+      const before = requests;
+      await assert.rejects(Client.getNodeSetpoint('tune', 'controller'), /Too many requests/);
+      result = success;
+      await assert.rejects(device.listeners.target_temperature(22), /Could not set/);
+      now += delay - 1;
+      await assert.rejects(Client.getNodePower('other', 'track'), /Too many requests/);
+      assert.equal(requests, before + 1);
+      now++;
+      assert.equal((await Client.getNodePower('other', 'track')).value, 0);
+      assert.equal(requests, before + 2);
+    }
+    // Retry-After on success is common. Only an exhausted allowance with a
+    // reset time should pause requests after a successful response.
+    result = { ...validMeasurement, headers: {
+      'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': new Date(now + 5000).toUTCString(),
+    } };
+    await Client.getNodeSetpoint('tune', 'controller');
+    await assert.rejects(Client.getTune('other'), /Too many requests/);
+    assert.equal(requests, 9);
+    now += 5000;
+    await Client.getTune('tune');
+    assert.equal(requests, 10);
   });
 });
 

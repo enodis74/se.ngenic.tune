@@ -7,6 +7,7 @@ type AccessToken = string | null | undefined;
 type MeasurementQuery = { type: string; from?: string; to?: string };
 
 const fetchPromise = import('node-fetch').then(mod => mod.default);
+const RATE_LIMIT_ERROR = 'Too many requests. Please try again later.';
 
 class NgenicTunesClient {
 
@@ -36,6 +37,27 @@ class NgenicTunesClient {
     static HTTP_ERROR_FORBIDDEN = 403;
     static HTTP_ERROR_NOT_FOUND = 404;
     static HTTP_ERROR_TOO_MANY_REQUESTS = 429;
+    private static cooldownUntil = 0;
+
+    static isRateLimited() {
+        return Date.now() < this.cooldownUntil;
+    }
+
+    private static observeRateLimit(status: number, headers: Pick<Headers, 'get'>) {
+        const limited = status === this.HTTP_ERROR_TOO_MANY_REQUESTS;
+        if (!limited && headers.get('x-ratelimit-remaining') !== '0') return;
+
+        // Ngenic also sends Retry-After on successful responses.
+        const now = Date.now();
+        const retry = limited ? headers.get('retry-after') : null;
+        let until = retry && /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry ?? '');
+        if (!Number.isFinite(until)) until = Date.parse(headers.get('x-ratelimit-reset') ?? '');
+        if (!Number.isFinite(until)) {
+            if (!limited) return;
+            until = now + 60_000;
+        }
+        this.cooldownUntil = Math.max(this.cooldownUntil, until);
+    }
 
     static setAccessToken(accessToken: AccessToken) {
         NgenicTunesClient.ACCESS_TOKEN = accessToken;
@@ -46,6 +68,7 @@ class NgenicTunesClient {
         url: string, method: 'GET' | 'PUT', accessToken: AccessToken,
         data: Room[] | Partial<ControlSettings> | null = null, params: Record<string, string> = {},
     ): Promise<T> {
+        if (NgenicTunesClient.isRateLimited()) throw new Error(RATE_LIMIT_ERROR);
         const fetch = await fetchPromise;
 
         // Construct query string from params object
@@ -63,6 +86,7 @@ class NgenicTunesClient {
             };
 
             const response = await fetch(fullUrl, options);
+            NgenicTunesClient.observeRateLimit(response.status, response.headers);
 
             // Check if the response status is successful (status code 200–299)
             if (!response.ok) {
@@ -71,7 +95,7 @@ class NgenicTunesClient {
                 if (response.status === NgenicTunesClient.HTTP_ERROR_UNAUTHORIZED)
                     errorText = 'Unauthorized request. Please check your access token.';
                 else if (response.status === NgenicTunesClient.HTTP_ERROR_TOO_MANY_REQUESTS)
-                    errorText = 'Too many requests. Please try again later.';
+                    errorText = RATE_LIMIT_ERROR;
                 else
                     errorText = 'HTTP error! Status: ' + response.status;
 

@@ -11,11 +11,13 @@ function loadModule(file, client) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '.homeybuild', file), 'utf8'), {
     module: mod,
     exports: mod.exports,
+    Date,
     require(name) {
       if (name === 'homey') return { Device: class {}, App: class {} };
       if (name.endsWith('/NgenicTunesClient')) return client;
       if (name.endsWith('/TimeSupport')) return class {};
       if (name === './lib/ClimateSystem') return loadModule('lib/ClimateSystem.js', client);
+      if (name.endsWith('/polling')) return require('../.homeybuild/lib/polling');
       if (name.endsWith('/deviceCapabilities')) return require('../.homeybuild/lib/deviceCapabilities');
       if (name === './lib/CircularList') return require('../.homeybuild/lib/CircularList');
       throw new Error(`Unexpected module: ${name}`);
@@ -56,7 +58,7 @@ function createDevice(driverId, client, options = {}) {
     registerClimateDevice(device) {
       const { ClimateSystem } = loadModule('lib/ClimateSystem.js', client);
       const system = new ClimateSystem('tune');
-      system.devices.add(device);
+      system.addDevice(device);
       device.poll = system.poll;
     },
     registerTrackUpdateCallback() {},

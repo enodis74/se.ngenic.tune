@@ -10,6 +10,31 @@ const client = {
   getNodeStatuses: async () => [{ nodeUuid: 'node', battery: 0, maxBattery: 7, radioStatus: 3, maxRadioStatus: 4 }],
 };
 
+test('a failed first status read preserves Homey values until the next status turn', async () => {
+  let requests = 0;
+  const device = createDevice('sensor', {
+    ...client,
+    getNodeStatuses: async () => {
+      if (++requests === 1) throw new Error('Connection failed');
+      return client.getNodeStatuses();
+    },
+  });
+  device.values.measure_battery = 80;
+  device.values.measure_signal_strength = 50;
+  await device.onInit();
+  for (let turn = 1; turn <= 5; turn++) {
+    await device.poll();
+    assert.equal(device.values.measure_battery, 80);
+    assert.equal(device.values.measure_signal_strength, 50);
+  }
+  assert.equal(requests, 1);
+  assert.equal(device.errors.length, 1);
+  await device.poll();
+  assert.equal(requests, 2);
+  assert.equal(device.values.measure_battery, 0);
+  assert.equal(device.values.measure_signal_strength, 75);
+});
+
 test('indoor readings recover independently and invalid status cannot produce a percentage', async () => {
   const api = {
     ...client,
@@ -32,6 +57,9 @@ test('indoor readings recover independently and invalid status cannot produce a 
   await device.poll();
   assert.equal(device.values.measure_temperature, 0);
   assert.equal(device.values.measure_humidity, null);
+  assert.equal(device.values.measure_battery, null);
+  assert.equal(device.values.measure_signal_strength, null);
+  for (let turn = 3; turn <= 6; turn++) await device.poll();
   assert.equal(device.values.measure_battery, 0);
   assert.equal(device.values.measure_signal_strength, 75);
   assert.deepEqual(device.errors, []);

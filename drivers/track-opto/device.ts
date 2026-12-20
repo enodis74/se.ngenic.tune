@@ -1,5 +1,6 @@
 import { Device } from 'homey';
 import NgenicTunesClient = require('../../lib/NgenicTunesClient');
+import { TRACK_EXTRAS_EVERY } from '../../lib/polling';
 import { addMissingCapabilities, readMeasurement, updateNodeStatus, energyPeriods } from '../../lib/deviceCapabilities';
 import type { NodeData, TuneHomey, UpdateCallback } from '../../lib/devices';
 
@@ -8,14 +9,11 @@ class MyTrackOptoDevice extends Device {
   declare getData: () => NodeData;
   private updateStateCallback?: UpdateCallback;
 
-  // Read slow data on the first update and then every 20 Track turns.
-  static TRACK_OPTO_EXTRA_DATA_UPDATE_INTERVAL = 20;
-
   updateCounter = 0;
 
   async updateState() {
     // Count polling turns even if a request or a capability update fails.
-    const updateExtras = this.updateCounter % MyTrackOptoDevice.TRACK_OPTO_EXTRA_DATA_UPDATE_INTERVAL === 0;
+    const updateExtras = this.updateCounter % TRACK_EXTRAS_EVERY === 0;
     this.updateCounter++;
 
     try {
@@ -44,7 +42,7 @@ class MyTrackOptoDevice extends Device {
     this.log('Track Opto device has been initialized');
     await addMissingCapabilities(this);
     this.updateStateCallback = this.updateState.bind(this);
-    this.homey.app.registerTrackUpdateCallback(this.updateStateCallback);
+    this.homey.app.registerTrackUpdateCallback(this.updateStateCallback, 'opto');
 
     await this.updateState().catch(error => this.error('Error:', error));
   }
@@ -63,7 +61,7 @@ class MyTrackOptoDevice extends Device {
 
   async onDeleted() {
     this.log('Track Opto device has been deleted');
-    this.homey.app.unregisterTrackUpdateCallback(this.updateStateCallback);
+    this.homey.app.unregisterTrackUpdateCallback(this.updateStateCallback, 'opto');
   }
 }
 

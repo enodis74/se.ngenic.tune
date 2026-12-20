@@ -18,6 +18,9 @@
   and Track rotations and app-level Flow actions.
 - `lib/ClimateSystem.ts` shares reads within a climate poll and retains selected
   metadata, raw readings, source timestamps and node status per Tune UUID.
+- `lib/polling.ts` defines the operating budgets, calculates the cost of the
+  global Track rotation and rounds the full climate rotation before staggering
+  system starts. The hourly API allowance is a planning assumption.
 - `drivers/*/device.ts` updates capabilities and `driver.ts` handles pairing.
 - `lib/NgenicTunesClient.ts` is the shared API client. `lib/ngenic.ts` describes
   Ngenic responses and `lib/devices.d.ts` defines Homey device and callback types.
@@ -58,6 +61,10 @@
   one is absent, and allow the value to recover on a later poll.
 - Match aggregate readings by UUID and measurement type. A missing row is a
   missing reading. Do not retry individual nodes for an empty result.
+- Keep the climate request estimate aligned with the actual reads and reuse
+  node status between checks. Run the timer and cooldown tests with `npm test`.
+- The shared client honors `Retry-After` on HTTP 429. Its presence on a
+  successful response alone does not indicate throttling.
 - Apply offsets in the device using the raw reading. Use fresh room data for
   control commands, since the polling state omits fields needed for writes.
 - Do not infer available data solely from `/types`: a listed type can lack values.

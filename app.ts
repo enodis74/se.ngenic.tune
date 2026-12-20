@@ -2,6 +2,7 @@ import { App } from 'homey';
 import NgenicTunesClient = require('./lib/NgenicTunesClient');
 import CircularList = require('./lib/CircularList');
 import { ClimateSystem, type ClimateDevice } from './lib/ClimateSystem';
+import { climateRotationMs, trackRequestsPerHour, TRACK_INTERVAL_MS } from './lib/polling';
 import TimeSupport = require('./lib/TimeSupport');
 import { updateTemperature, updateHumidity } from './lib/deviceCapabilities';
 import type { UpdateCallback } from './lib/devices';
@@ -21,10 +22,10 @@ class NgenicTunesApp extends App {
   readonly climateSystems = new Map<string, ClimateSystem>();
   private readonly climateList = new CircularList();
   private readonly trackList = new CircularList();
+  private readonly tracks = { han: 0, opto: 0 };
+  private climateTimer?: NodeJS.Timeout;
+  private lastClimateStart?: number;
   declare timeSupport: TimeSupport;
-
-  static CLIMATE_UPDATE_INTERVAL = 120000;
-  static TRACK_UPDATE_INTERVAL = 45000;
 
   async onInit() {
     this.log('Ngenic Tune has been initialized');
@@ -44,11 +45,11 @@ class NgenicTunesApp extends App {
     this.registerOutdoorSensorFlowCardActions();
     this.registerTuneFlowCardActions();
 
-    this.homey.setInterval(() => this.updateNext(this.climateList), NgenicTunesApp.CLIMATE_UPDATE_INTERVAL);
-    this.homey.setInterval(() => this.updateNext(this.trackList), NgenicTunesApp.TRACK_UPDATE_INTERVAL);
+    this.homey.setInterval(() => this.updateNext(this.trackList), TRACK_INTERVAL_MS);
   }
 
   private async updateNext(list: CircularList) {
+    if (NgenicTunesClient.isRateLimited()) return;
     const next = list.next();
     if (!next) return;
     try {
@@ -56,6 +57,31 @@ class NgenicTunesApp extends App {
     } catch (error) {
       this.error('Error during updateState callback execution:', error);
     }
+  }
+
+  private scheduleClimate() {
+    if (this.climateTimer) this.homey.clearTimeout(this.climateTimer);
+    const costs = Array.from(this.climateSystems.values(), system => system.requestsPerUpdate);
+    if (!costs.length) {
+      this.climateTimer = undefined;
+      this.lastClimateStart = undefined;
+      return;
+    }
+
+    const trackCost = trackRequestsPerHour(this.tracks.han, this.tracks.opto);
+    const spacing = Math.ceil(climateRotationMs(costs, trackCost) / costs.length);
+    const tick = () => {
+      this.lastClimateStart = Date.now();
+      this.climateTimer = this.homey.setTimeout(tick, spacing);
+      return this.updateNext(this.climateList);
+    };
+    // Track devices read their full energy history on startup. Give multiple
+    // Tracks their own first minute before starting the staggered climate turns.
+    const initialDelay = this.tracks.han + this.tracks.opto > 1 ? 61_000 : 1000;
+    const delay = this.lastClimateStart === undefined
+      ? initialDelay
+      : Math.max(0, this.lastClimateStart + spacing - Date.now());
+    this.climateTimer = this.homey.setTimeout(tick, delay);
   }
 
   registerClimateDevice(device: ClimateDevice) {
@@ -66,15 +92,8 @@ class NgenicTunesApp extends App {
       this.climateSystems.set(id, system);
       this.climateList.add(system.poll);
     }
-    system.devices.add(device);
-
-    // Let devices initialized together share their first set of requests.
-    if (!system.initialUpdate) {
-      system.initialUpdate = this.homey.setTimeout(async () => {
-        system.initialUpdate = undefined;
-        await system.poll();
-      }, 1000);
-    }
+    system.addDevice(device);
+    this.scheduleClimate();
   }
 
   unregisterClimateDevice(device: ClimateDevice) {
@@ -82,23 +101,28 @@ class NgenicTunesApp extends App {
     const system = this.climateSystems.get(id);
     if (!system) return;
     system.devices.delete(device);
-    if (system.devices.size) return;
-    if (system.initialUpdate) this.homey.clearTimeout(system.initialUpdate);
-    this.climateList.remove(system.poll);
-    this.climateSystems.delete(id);
+    if (!system.devices.size) {
+      this.climateList.remove(system.poll);
+      this.climateSystems.delete(id);
+    }
+    this.scheduleClimate();
   }
 
-  registerTrackUpdateCallback(callback: UpdateCallback) {
+  registerTrackUpdateCallback(callback: UpdateCallback, type: 'han' | 'opto') {
     if (typeof callback === 'function') {
       this.trackList.add(callback);
+      this.tracks[type]++;
+      this.scheduleClimate();
     } else {
       this.error('Error: Callback is not a function');
     }
   }
 
-  unregisterTrackUpdateCallback(callback: UpdateCallback | undefined) {
+  unregisterTrackUpdateCallback(callback: UpdateCallback | undefined, type: 'han' | 'opto') {
     if (typeof callback === 'function') {
       this.trackList.remove(callback);
+      this.tracks[type]--;
+      this.scheduleClimate();
     } else {
       this.error('Error: Callback is not a function');
     }
