@@ -76,7 +76,9 @@ test('Opto scales battery only when the maximum is positive', async () => {
 });
 
 for (const [driver, fastCost, fullCost] of [['track-han', 5, 14], ['track-opto', 1, 6]]) {
-  test(`${driver} upgrades legacy capabilities and keeps slow reads every 20 polls after failure`, async () => {
+  test(`${driver} upgrades legacy capabilities and keeps slow reads every 20 polls after failure`, async t => {
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
     const capabilities = ['measure_power'];
     if (driver === 'track-han') capabilities.push('measure_current.L1', 'measure_current.L2', 'measure_current.L3');
     let requests = 0;
@@ -93,12 +95,27 @@ for (const [driver, fastCost, fullCost] of [['track-han', 5, 14], ['track-opto',
     for (const id of device.driver.manifest.capabilities) assert.ok(device.hasCapability(id), id);
     assert.equal(device.errors.length, 1);
     assert.equal(requests, fullCost);
+    assert.equal(device.updatedAt, null);
+    assert.equal(device.energyUpdatedAt, null);
 
     for (let i = 0; i < 19; i++) await device.updateState();
     assert.equal(requests, fullCost + 19 * fastCost);
+    assert.equal(device.updatedAt, now);
+    assert.equal(device.energyUpdatedAt, null);
+    now += 45000;
     await device.updateState();
     assert.equal(requests, 2 * fullCost + 19 * fastCost);
     assert.equal(device.errors.length, 1);
     assert.equal(device.values['meter_power.imported_this_year'], 12);
+    assert.equal(device.updatedAt, now);
+    assert.equal(device.energyUpdatedAt, now);
+
+    api.getNodePower = async () => { throw new Error('offline'); };
+    const lastSuccess = now;
+    now += 45000;
+    await device.updateState();
+    assert.equal(device.errors.length, 2);
+    assert.equal(device.updatedAt, lastSuccess);
+    assert.equal(device.energyUpdatedAt, lastSuccess);
   });
 }

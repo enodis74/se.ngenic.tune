@@ -10,6 +10,8 @@ class MyTrackOptoDevice extends Device {
   private updateStateCallback?: UpdateCallback;
 
   updateCounter = 0;
+  updatedAt: number | null = null;
+  energyUpdatedAt: number | null = null;
 
   async updateState() {
     // Count polling turns even if a request or a capability update fails.
@@ -30,6 +32,8 @@ class MyTrackOptoDevice extends Device {
           await this.setCapabilityValue('meter_power.imported' + suffix, imported);
         }
       }
+      this.updatedAt = Date.now();
+      if (updateExtras) this.energyUpdatedAt = this.updatedAt;
     }
     catch (error) {
       this.error('Error:', error);

@@ -1,17 +1,46 @@
-import type { ClimateDevice, ClimateSystem } from '../../lib/ClimateSystem';
+import type { Device } from 'homey';
+import type { ClimateSystem } from '../../lib/ClimateSystem';
 import type { TuneHomey } from '../../lib/devices';
 import type TuneDevice = require('../../drivers/tune/device');
+import type HanDevice = require('../../drivers/track-han/device');
+import type OptoDevice = require('../../drivers/track-opto/device');
 import Client = require('../../lib/NgenicTunesClient');
 
 type Request = { homey: TuneHomey; query: { system?: string } };
 
-function reading(device: ClimateDevice | undefined, capability: string): number | null {
+function reading(device: Device | undefined, capability: string): number | null {
   const value = device?.getCapabilityValue(capability);
   return Number.isFinite(value) ? value : null;
 }
 
-function status(device?: ClimateDevice) {
+function status(device?: Device) {
   return { battery: reading(device, 'measure_battery'), signal: reading(device, 'measure_signal_strength') };
+}
+
+// Read the drivers' published values on each widget read, independently of climate turns.
+function trackReadings(homey: TuneHomey, tuneId: string) {
+  const tracks = [];
+  for (const kind of ['han', 'opto'] as const) {
+    const devices = homey.drivers.getDriver('track-' + kind).getDevices() as (HanDevice | OptoDevice)[];
+    for (const device of devices) {
+      const data = device.getData();
+      if (data.tuneId !== tuneId) continue;
+      const totals = (direction: string) => ['since_midnight', 'this_month', 'this_year']
+        .map(period => reading(device, 'meter_power.' + direction + '_' + period));
+      tracks.push({
+        id: data.id, name: device.getName(), kind,
+        updatedAt: device.updatedAt, energyUpdatedAt: device.energyUpdatedAt,
+        power: reading(device, 'measure_power'),
+        signal: reading(device, 'measure_signal_strength'),
+        imported: totals('imported'),
+        ...(kind === 'han' ? {
+          currents: [1, 2, 3].map(phase => reading(device, 'measure_current.L' + phase)),
+          exported: totals('exported'),
+        } : { battery: reading(device, 'measure_battery') }),
+      });
+    }
+  }
+  return tracks;
 }
 
 function targetOptions(tune: TuneDevice) {
@@ -44,6 +73,8 @@ export async function getState({ homey, query }: Request) {
   const planning = tune.getCapabilityValue('in_planning');
   return {
     updatedAt,
+    mainFuseSize: metadata?.mainFuseSize ?? null,
+    tracks: trackReadings(homey, system.id),
     stale: failed || (updatedAt !== null && Date.now() - updatedAt > 2 * homey.app.climateRotation),
     indoor: reading(tune, 'measure_temperature'),
     target: reading(tune, 'target_temperature'),

@@ -11,6 +11,7 @@ export type ClimatePoll = ReturnType<ClimateSystem['createPoll']>;
 
 type Metadata = {
   rooms: Room[];
+  mainFuseSize: number | null;
   controlSettings?: ControlSettings;
   schedules?: SetpointSchedule[];
 };
@@ -45,7 +46,9 @@ export class ClimateSystem {
     const tune = hasTune ? await Client.getTune(this.id) : undefined;
     const rooms = tune ? tune.rooms : await Client.getRooms(this.id);
     const settings = tune?.controlSettings;
+    const fuse = tune?.buildingInfo?.mainFuseSize;
     this.metadata = {
+      mainFuseSize: typeof fuse === 'number' && Number.isFinite(fuse) && fuse > 0 ? fuse : null,
       rooms: rooms.map(({ nodeUuid, name, activeControl, targetTemperature }) =>
         ({ nodeUuid, name, activeControl, targetTemperature })),
       controlSettings: settings && {

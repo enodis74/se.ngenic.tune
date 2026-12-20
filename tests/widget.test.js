@@ -18,6 +18,22 @@ test('seasonal backgrounds follow the local calendar including the December boun
   ]);
 });
 
+test('only signed HAN power indicates grid direction', () => {
+  for (const [power, label] of [[3200, 'gridImport'], [-500, 'gridExport'], [0, 'netPower'], [null, 'netPower']]) {
+    assert.equal(view.powerLabel({ kind: 'han', power }), label);
+    assert.equal(view.powerLabel({ kind: 'opto', power }), 'power');
+  }
+});
+
+test('phase bars require both readings and use the same main fuse scale', () => {
+  for (const fuse of [undefined, null, 0, -16, '16']) assert.equal(view.phaseLoad(5, fuse), null);
+  assert.equal(view.phaseLoad(null, 20), null);
+  for (const [current, width, level] of [[0, 0, 'normal'], [10, 50, 'normal'], [16, 80, 'near'],
+    [20, 100, 'near'], [22, 100, 'over']]) {
+    assert.deepEqual({ ...view.phaseLoad(current, 20) }, { width, level });
+  }
+});
+
 async function setup(t) {
   const calls = [];
   const rooms = [
@@ -26,7 +42,11 @@ async function setup(t) {
   ];
   const controlSettings = { controlOnSpotPrice: true, spotPriceFactorIndex: 50 };
   const setpointSchedules = [];
-  const values = { process_value_C: 22, setpoint_value_C: 23, control_value_C: 19, humidity_relative_percent: 36 };
+  const metadata = { rooms, controlSettings, setpointSchedules };
+  const values = {
+    process_value_C: 22, setpoint_value_C: 23, control_value_C: 19, humidity_relative_percent: 36,
+    power_kW: 1.5, produced_power_kW: 0.5, L1_current_A: 0, L2_current_A: 18.5,
+  };
   t.mock.method(Client, 'sendHttpRequest', async (url, method, token, body, query) => {
     const path = url.slice(Client.API_URL.length);
     calls.push({ method, path, body });
@@ -34,24 +54,34 @@ async function setup(t) {
       if (path === '/house/rooms') rooms.splice(0, rooms.length, ...structuredClone(body));
       return;
     }
-    if (path === '/house' || path === '/second') return { rooms, controlSettings, setpointSchedules };
+    if (path === '/house' || path === '/second') return metadata;
     if (path === '/house/rooms') return structuredClone(rooms);
-    if (path.endsWith('/nodestatus')) return [{ nodeUuid: 'c', battery: 0, maxBattery: 4 }];
+    if (path.endsWith('/nodestatus')) return [
+      { nodeUuid: 'c', battery: 0, maxBattery: 4 },
+      { nodeUuid: 'han', radioStatus: 3, maxRadioStatus: 4 },
+      { nodeUuid: 'opto', battery: 3, maxBattery: 4, radioStatus: 1, maxRadioStatus: 2 },
+    ];
     if (path.endsWith('/measurements/latest')) return [
       { uuid: 'c', measurementType: query.type, measurement: { value: 0 } },
       { uuid: 'a', measurementType: query.type, measurement: { value: 20 } },
     ];
     if (path.endsWith('/latest')) return { value: path.startsWith('/second/') ? 16 : values[query.type] };
+    if (query?.from) {
+      const totals = query.type === 'energy_kWH' ? { day: 1.5, month: 120, year: 420 } : { day: 0, year: 11 };
+      return [{ value: totals[query.from] }];
+    }
     throw new Error('Unexpected request: ' + path);
   });
 
   const App = loadModule('app.js', Client);
   const app = new App();
   const actions = {};
-  let autocomplete, tick;
+  const devices = {};
+  let autocomplete, tick, track;
   app.log = () => {};
   app.homey = {
     app, settings: { get: () => 'fake', on() {} },
+    drivers: { getDriver: id => ({ getDevices: () => devices[id] ?? [] }) },
     flow: { getActionCard: id => ({ registerRunListener(fn) { actions[id] = fn; } }) },
     dashboards: { getWidget: id => {
       assert.equal(id, 'tune');
@@ -60,15 +90,19 @@ async function setup(t) {
         autocomplete = fn;
       } };
     } },
-    setInterval() {},
+    setInterval(fn, ms) { if (ms === 45000) track = fn; },
     setTimeout(fn) { tick = fn; return fn; },
     clearTimeout() { tick = undefined; },
   };
   await app.onInit();
-  app.timeSupport.inPlanningPeriod = () => false;
+  Object.assign(app.timeSupport, {
+    inPlanningPeriod: () => false,
+    getStartOfDayInUTC: () => 'day', getStartOfMonthInUTC: () => 'month', getStartOfYearInUTC: () => 'year',
+  });
   async function add(driver, data, name) {
     const device = createDevice(driver, Client, { app, data, name });
     await device.onInit();
+    (devices[driver] ??= []).push(device);
     return device;
   }
   const tune = await add('tune', { id: 'house', controllerId: 'c' }, 'House');
@@ -76,8 +110,70 @@ async function setup(t) {
   const context = system => ({ homey: app.homey, query: { system } });
   const state = (id = 'house') => getState(context(id));
   const run = body => command({ ...context('house'), body });
-  return { actions, add, autocomplete, calls, rooms, run, sensor, setpointSchedules, state, tick: () => tick?.(), tune };
+  return {
+    actions, add, autocomplete, calls, metadata, rooms, run, sensor, setpointSchedules, state,
+    tick: () => tick?.(), track, tune, values,
+  };
 }
+
+test('HAN snapshots follow Track polling independently of climate and energy totals', async t => {
+  const { add, calls, metadata, state, tick, track, values } = await setup(t);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  metadata.buildingInfo = { mainFuseSize: 16 };
+  await tick();
+  const climate = await state();
+  assert.deepEqual(climate.tracks, []);
+  assert.equal(climate.mainFuseSize, 16);
+  assert.equal(calls.splice(0).length, 7);
+  now += 1000;
+  await add('track-han', { id: 'han', tuneId: 'house' }, 'Grid');
+  const [initial] = (await state()).tracks;
+  assert.deepEqual(initial, {
+    id: 'han', name: 'Grid', kind: 'han', power: 1000, signal: 75, currents: [0, 18.5, null],
+    imported: [1.5, 120, 420], exported: [0, null, 11], updatedAt: now, energyUpdatedAt: now,
+  });
+  assert.equal(calls.splice(0).length, 14);
+  for (const [production, watts] of [[2, -500], [1.5, 0], [null, null]]) {
+    values.produced_power_kW = production;
+    now += 45000;
+    await track();
+    const snapshot = await state();
+    assert.equal(snapshot.updatedAt, climate.updatedAt);
+    assert.deepEqual(snapshot.tracks, [{ ...initial, power: watts, updatedAt: now }]);
+    assert.equal(calls.splice(0).length, 5);
+  }
+});
+
+test('Opto omits phase and export data and each Tune lists only its own Tracks', async t => {
+  const { add, calls, state } = await setup(t);
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  await add('track-opto', { id: 'opto', tuneId: 'house' }, 'Heat');
+  assert.deepEqual((await state()).tracks, [{
+    id: 'opto', name: 'Heat', kind: 'opto', power: 1500, imported: [1.5, 120, 420],
+    signal: 50, battery: 75, updatedAt: now, energyUpdatedAt: now,
+  }]);
+  await add('track-han', { id: 'han', tuneId: 'house' });
+  await add('tune', { id: 'second', controllerId: 'c' });
+  await add('track-opto', { id: 'remote', tuneId: 'second' });
+  assert.equal(calls.splice(0).length, 6 + 14 + 6);
+  assert.deepEqual(Object.fromEntries((await state()).tracks.map(d => [d.id, d.power])), { han: 1000, opto: 1500 });
+  assert.deepEqual((await state('second')).tracks.map(d => d.id), ['remote']);
+  assert.equal(calls.length, 0);
+});
+
+test('absent and invalid main fuse ratings stay unavailable without extra requests', async t => {
+  const { calls, metadata, state, tick } = await setup(t);
+  await tick();
+  assert.equal((await state()).mainFuseSize, null);
+  for (const mainFuseSize of [0, -16, '16']) {
+    metadata.buildingInfo = { mainFuseSize };
+    await tick();
+    assert.equal((await state()).mainFuseSize, null);
+  }
+  assert.equal(calls.length, 7 + 3 * 6);
+});
 
 test('widget selection and cached reads stay local across multiple systems and removal', async t => {
   const { add, autocomplete, calls, state, tick, tune, sensor, run } = await setup(t);

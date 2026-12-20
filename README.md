@@ -31,6 +31,7 @@ page indicator or use the left and right arrow keys to change pages.
 
 - **Climate** shows the indoor process temperature and the whole-house target.
   The outdoor reading includes the local offset if an outdoor sensor is paired.
+  If a Track is paired to this Tune, its power appears beside the outdoor reading.
 - **Rooms** switches each room's participation in heating regulation. At least
   one room must remain active. Pair indoor sensors to see their temperature
   and humidity with local offsets. A dash indicates a missing reading.
@@ -39,15 +40,33 @@ page indicator or use the left and right arrow keys to change pages.
   start when the schedule includes an unambiguous future time.
 - **System** shows the controller's control temperature, setpoint, battery and
   signal strength. Expand **Indoor sensors** for paired sensor status.
+- **Energy** appears when a Track is paired to this Tune. If there are several,
+  select one on this page. Both Climate and Energy show the selected device's
+  power in watts. The selection lasts while the widget is open.
+
+Track HAN shows net power. Positive values mean grid import and negative
+values mean export. The table shows both directions in kWh for today, this
+month and this year. Each phase bar uses the same main fuse rating from Tune.
+Green indicates less than 80% of the rating, orange indicates 80% through
+100%, and red indicates a current above the rating. Without a valid fuse
+rating, the page shows currents in amperes without bars.
+
+Track Opto shows power, imported energy, battery and signal strength. The
+energy source depends on the meter, which can also measure district heating.
 
 Visible widgets read the app's local state every 30 seconds. Opening several
 widgets adds no periodic Ngenic requests. Available readings appear even
-when the first update is incomplete. The timestamp shows a dash until a
-full system update succeeds, then keeps the time of the last successful
-update. Readings are marked outdated after a failed turn
-or two missed rotations. The refresh button requests one shared update or
+when the first update is incomplete. The four climate pages show the last
+successful system update time, or a dash until the first one completes.
+Climate readings are marked outdated after a failed turn or two missed
+rotations. The refresh button requests one shared climate update or
 joins an update already in progress. Removing a Tune makes its widget
 unavailable until the selected system is paired again.
+
+On Energy the footer shows the selected Track's last successful update.
+The clock beside kWh shows when its slower energy totals last updated.
+Each time shows a dash until the corresponding update succeeds. Refresh on
+Energy reads the latest published Homey values without polling Ngenic.
 
 ## Polling
 
@@ -129,8 +148,10 @@ open `widgets/tune/public/index.html` in a browser with a mock Homey bridge.
 Call `onHomeyReady` with `ready`, `__` for the locale strings, `getSettings`
 returning a selected system and `api` returning synthetic snapshots. Check
 both languages and themes, the four seasonal images, long scrollable lists,
-missing values and rejected commands. Verify that only explicit user actions
-send commands.
+missing values and rejected commands. Check four pages without Track, then
+add HAN and Opto snapshots for the same Tune. Switch Tracks and verify the
+power on Climate, the phase scale on HAN and the independent times on Energy.
+Verify that only explicit user actions send commands.
 
 `npm run validate` runs Homey Compose and publish-level validation. The CLI
 can rebuild `.homeybuild/` without copying production dependencies during

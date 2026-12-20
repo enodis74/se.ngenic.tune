@@ -18,6 +18,7 @@ export type Room = {
 export type Tune = {
   uuid: string;
   name: string;
+  buildingInfo?: { mainFuseSize?: number | null } | null;
   gateway: { children: TuneNode[] };
   rooms: Room[];
   controlSettings: ControlSettings;

@@ -9,8 +9,21 @@ function season(month) {
 
 // A room or controller reading can be available before the first complete turn.
 function hasData(state) {
-  return !!state && (state.rooms.length > 0 ||
+  return !!state && (state.rooms.length > 0 || state.tracks?.length > 0 ||
     [state.indoor, state.target, state.outdoor, state.control, state.setpoint, state.battery, state.signal].some(Number.isFinite));
+}
+
+function phaseLoad(current, fuse) {
+  if (!Number.isFinite(current) || !Number.isFinite(fuse) || fuse <= 0) return null;
+  const load = Math.abs(current) / fuse;
+  return { width: Math.min(100, load * 100), level: load > 1 ? 'over' : load >= 0.8 ? 'near' : 'normal' };
+}
+
+function powerLabel(track) {
+  if (track.kind === 'opto') return 'power';
+  if (track.power > 0) return 'gridImport';
+  if (track.power < 0) return 'gridExport';
+  return 'netPower';
 }
 
 function onHomeyReady(Homey) {
@@ -26,6 +39,8 @@ function start(Homey) {
   const locale = t('locale');
   const degrees = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const percent = new Intl.NumberFormat(locale, { style: 'percent' });
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+  const amount = (n, unit = '') => Number.isFinite(n) ? number.format(n) + unit : '—';
   const clock = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
   const temp = n => Number.isFinite(n) ? degrees.format(n) + '°' : '—';
@@ -36,6 +51,7 @@ function start(Homey) {
   const query = '?system=' + encodeURIComponent(system);
   let page = 0;
   let state;
+  let track;
   let pending = false;
   let disconnected = false;
 
@@ -44,7 +60,8 @@ function start(Homey) {
   document.querySelectorAll('[data-label]').forEach(node => node.setAttribute('aria-label', t(node.dataset.label)));
 
   function showPage(index) {
-    page = Math.max(0, Math.min(index, pages.length - 1));
+    const count = track ? pages.length : pages.length - 1;
+    page = Math.max(0, Math.min(index, count - 1));
     document.body.dataset.page = page;
     const visible = hasData(state);
     pages.forEach((section, i) => { section.hidden = i !== page || !visible; });
@@ -53,18 +70,24 @@ function start(Homey) {
       if (i === page) dot.setAttribute('aria-current', 'page');
       else dot.removeAttribute('aria-current');
     });
+    const energy = pages[page].id === 'energy';
+    const updatedAt = energy ? track.updatedAt : state?.updatedAt;
+    const stale = disconnected || (!energy && state?.stale);
+    el('stamp').classList.toggle('stale', !!stale);
+    el('stamp').textContent = updatedAt ? t(stale ? 'stale' : 'updated') + ' ' + clock.format(updatedAt) : '—';
+    el('refresh').setAttribute('aria-label', t(energy ? 'readTrack' : 'refresh'));
   }
 
   dots.forEach((dot, i) => { dot.onclick = () => showPage(i); });
   el('badge').onclick = () => showPage(2);
   document.addEventListener('keydown', event => {
-    if (event.target === el('factor') || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    if (event.target.matches('input, select') || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     showPage(page + (event.key === 'ArrowLeft' ? -1 : 1));
     dots[page].focus();
   });
   let origin;
   document.addEventListener('touchstart', event => {
-    origin = event.target === el('factor') ? null : event.touches[0];
+    origin = event.target.matches('input, select') ? null : event.touches[0];
   }, { passive: true });
   document.addEventListener('touchend', event => {
     if (!origin) return;
@@ -101,16 +124,64 @@ function start(Homey) {
     el('sensors').hidden = !rows.children.length;
   }
 
+  function renderEnergy() {
+    const select = el('trackSelect');
+    const tracks = state?.tracks ?? [];
+    track = tracks.find(item => item.id === select.value) ?? tracks[0];
+    el('energyDot').hidden = el('powerSummary').hidden = !track;
+    el('climate').classList.toggle('withPower', !!track);
+    if (!track) return;
+
+    const han = track.kind === 'han';
+    const model = item => item.kind === 'han' ? 'HAN' : 'Opto';
+    el('energy').classList.toggle('opto', !han);
+    el('trackName').textContent = 'Track ' + model(track);
+    el('trackName').hidden = tracks.length > 1;
+    select.hidden = tracks.length === 1;
+    // Paired meters of the same model can share the Tune's default name.
+    select.replaceChildren(...tracks.map((item, i) => new Option(
+      (i + 1) + '. ' + model(item) + ' · ' + item.name, item.id,
+    )));
+    select.value = track.id;
+    el('direction').textContent = t(powerLabel(track));
+    el('power').textContent = el('climatePower').textContent = amount(track.power, ' W');
+
+    el('phases').hidden = !han;
+    if (han) {
+      el('fuse').textContent = amount(state.mainFuseSize, ' A');
+      document.querySelectorAll('.phase').forEach((row, i) => {
+        const current = track.currents[i];
+        const load = phaseLoad(current, state.mainFuseSize);
+        row.querySelector('strong').textContent = amount(current, ' A');
+        row.querySelector('.track').hidden = !load;
+        if (load) {
+          const bar = row.querySelector('.track div');
+          bar.style.width = load.width + '%';
+          bar.dataset.level = load.level;
+        }
+      });
+    }
+
+    el('totalsTime').textContent = track.energyUpdatedAt ? clock.format(track.energyUpdatedAt) : '—';
+    document.querySelectorAll('#totals tbody tr').forEach((row, i) => {
+      row.cells[1].textContent = amount(track.imported[i]);
+      row.cells[2].textContent = amount(track.exported?.[i]);
+    });
+    el('trackBattery').hidden = han;
+    for (const [id, value] of [['trackBattery', track.battery], ['trackSignal', track.signal]]) {
+      el(id).querySelector('strong').textContent = pct(value);
+      el(id).querySelector('.track div').style.width = (value ?? 0) + '%';
+    }
+  }
+
   function render() {
     const background = season(new Date().getMonth());
     document.body.dataset.season = background;
     document.body.style.setProperty('--photo', 'url("backgrounds/' + background + '.jpg")');
+    renderEnergy();
     showPage(page);
     const stale = disconnected || state?.stale;
     el('empty').textContent = t(!system ? 'choose' : state === null || stale ? 'unavailable' : 'waiting');
-    el('stamp').classList.toggle('stale', !!stale);
-    el('stamp').textContent = state?.updatedAt
-      ? t(stale ? 'stale' : 'updated') + ' ' + clock.format(state.updatedAt) : '—';
     el('refresh').disabled = !state;
     if (!el('empty').hidden) return;
 
@@ -169,7 +240,8 @@ function start(Homey) {
   el('enabled').onclick = () => send('price', !state.priceEnabled);
   el('factor').oninput = event => { el('percent').textContent = pct(event.target.valueAsNumber); };
   el('factor').onchange = event => send('factor', event.target.valueAsNumber);
-  el('refresh').onclick = () => send('refresh');
+  el('trackSelect').onchange = render;
+  el('refresh').onclick = () => pages[page].id === 'energy' ? read() : send('refresh');
   el('error').onclick = () => { el('error').hidden = true; };
   el('sensors').ontoggle = event => {
     if (event.target.open) event.target.scrollIntoView({ block: 'start' });

@@ -10,6 +10,8 @@ class MyTrackHanDevice extends Device {
   private updateStateCallback?: UpdateCallback;
 
   updateCounter = 0;
+  updatedAt: number | null = null;
+  energyUpdatedAt: number | null = null;
 
   async updateState() {
     // Count polling turns even if a request or a capability update fails.
@@ -39,6 +41,8 @@ class MyTrackHanDevice extends Device {
           await this.setCapabilityValue('meter_power.exported' + suffix, exported);
         }
       }
+      this.updatedAt = Date.now();
+      if (updateExtras) this.energyUpdatedAt = this.updatedAt;
     }
     catch (error) {
       this.error('Error:', error);

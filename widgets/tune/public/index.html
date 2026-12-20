@@ -29,6 +29,7 @@
       </div>
       <div class="summary">
         <div><span data-i18n="outdoor"></span> <strong id="outdoor"></strong></div>
+        <div id="powerSummary" hidden><span data-i18n="power"></span> <strong id="climatePower"></strong></div>
         <button id="badge">
           <svg viewBox="0 0 16 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M10 1 1 14h6L5 23 15 9H9Z"/></svg>
           <span id="priceState"></span>
@@ -84,6 +85,41 @@
         </details>
       </div>
     </section>
+    <section id="energy" class="scroll" hidden>
+      <h1>
+        <span id="trackName"></span>
+        <select id="trackSelect" data-label="selectTrack" hidden></select>
+        <span id="direction"></span>
+      </h1>
+      <div id="power"></div>
+      <div id="phases">
+        <div class="row"><span data-i18n="mainFuse"></span><strong id="fuse"></strong></div>
+        <div class="phase">L1<div class="track"><div></div></div><strong></strong></div>
+        <div class="phase">L2<div class="track"><div></div></div><strong></strong></div>
+        <div class="phase">L3<div class="track"><div></div></div><strong></strong></div>
+      </div>
+      <table id="totals">
+        <thead>
+          <tr>
+            <th>kWh <small data-label="totalsUpdated"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> <span id="totalsTime"></span></small></th>
+            <th data-i18n="imported"></th><th data-i18n="exported"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><th data-i18n="today"></th><td></td><td></td></tr>
+          <tr><th data-i18n="month"></th><td></td><td></td></tr>
+          <tr><th data-i18n="year"></th><td></td><td></td></tr>
+        </tbody>
+      </table>
+      <div class="meter" id="trackBattery">
+        <div class="row"><span data-i18n="battery"></span><strong></strong></div>
+        <div class="track"><div></div></div>
+      </div>
+      <div class="meter" id="trackSignal">
+        <div class="row"><span data-i18n="signal"></span><strong></strong></div>
+        <div class="track"><div></div></div>
+      </div>
+    </section>
     <div id="empty" role="status" hidden></div>
   </main>
   <footer>
@@ -96,6 +132,7 @@
       <button data-label="rooms"></button>
       <button data-label="price"></button>
       <button data-label="system"></button>
+      <button id="energyDot" data-label="energy" hidden></button>
     </nav>
   </footer>
   <div role="alert"><button id="error" hidden></button></div>
