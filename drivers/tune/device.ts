@@ -3,6 +3,7 @@ import type { ClimatePoll } from '../../lib/ClimateSystem';
 import NgenicTunesClient = require('../../lib/NgenicTunesClient');
 import { addMissingCapabilities, updateNodeStatus } from '../../lib/deviceCapabilities';
 import type { TuneData, TuneHomey, SettingsChange, TuneSettings } from '../../lib/devices';
+import type { ControlSettings } from '../../lib/ngenic';
 
 class MyTuneDevice extends Device {
   declare homey: TuneHomey;
@@ -10,12 +11,15 @@ class MyTuneDevice extends Device {
   declare getSetting: <K extends keyof TuneSettings>(key: K) => TuneSettings[K];
   declare setSettings: (settings: Partial<TuneSettings>) => Promise<void>;
   readonly climateType = 'tune';
+  // A command can confirm one field before the first Tune metadata read.
+  spotPrice: Partial<ControlSettings> = {};
 
   async updateState(poll: ClimatePoll) {
     try {
       const { controllerId } = this.getData();
       const { rooms, controlSettings, schedules } = await poll.metadata();
       if (!controlSettings) throw new Error('Missing Tune control settings');
+      this.spotPrice = controlSettings;
       await this.setSettings({'control_on_spot_price': controlSettings.controlOnSpotPrice});
       await this.setSettings({'spot_price_factor_index': controlSettings.spotPriceFactorIndex});
 
@@ -49,11 +53,13 @@ class MyTuneDevice extends Device {
 
   async setSpotPriceEnabled(enabled: boolean) {
     await NgenicTunesClient.setControlSettings(this.getData().id, { controlOnSpotPrice: enabled });
+    this.spotPrice.controlOnSpotPrice = enabled;
     await this.setSettings({ control_on_spot_price: enabled });
   }
 
   async setSpotPriceFactor(factor: number) {
     await NgenicTunesClient.setControlSettings(this.getData().id, { spotPriceFactorIndex: factor });
+    this.spotPrice.spotPriceFactorIndex = factor;
     await this.setSettings({ spot_price_factor_index: factor });
   }
 
@@ -87,6 +93,8 @@ class MyTuneDevice extends Device {
     }
 
     await NgenicTunesClient.setControlSettings(this.getData().id, controlSettings);
+    this.spotPrice.controlOnSpotPrice = controlSettings.controlOnSpotPrice;
+    this.spotPrice.spotPriceFactorIndex = controlSettings.spotPriceFactorIndex;
   }
 
   async onRenamed(name: string) {

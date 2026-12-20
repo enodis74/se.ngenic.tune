@@ -57,6 +57,7 @@ async function setup(t, pairSensor = true) {
     }
     if (path === '/house' || path === '/second') return metadata;
     if (path === '/house/rooms') return structuredClone(rooms);
+    if (path === '/house/controlsettings') return { ...controlSettings };
     if (path.endsWith('/nodestatus')) return [
       { nodeUuid: 'c', battery: 0, maxBattery: 4 },
       { nodeUuid: 'a', battery: 3, maxBattery: 4, radioStatus: 0, maxRadioStatus: 2 },
@@ -218,6 +219,7 @@ test('a failed initial humidity read leaves Tune and sensor readings visible wit
   assert.equal(view.hasData(partial), true);
   assert.equal(partial.updatedAt, null);
   assert.equal(partial.stale, true);
+  assert.deepEqual([partial.priceEnabled, partial.factor], [true, 50]);
   assert.deepEqual([partial.indoor, partial.target, partial.outdoor], [22, 21, 0]);
   assert.deepEqual([partial.rooms[0].temperature, partial.rooms[0].humidity], [20, null]);
 
@@ -268,6 +270,55 @@ test('room snapshots switch between raw and published readings as sensors are pa
   assert.equal(calls.length, 0);
 });
 
+test('pairing an inactive room keeps its confirmed participation across settings, Flows and removal', async t => {
+  const { actions, add, calls, state, tick } = await setup(t, false);
+  await tick();
+  calls.length = 0;
+  const sensor = await add('sensor', { id: 'a', tuneId: 'house' });
+  await sensor.setSettings({ active_control: true }); // Homey pairing default
+  const active = async () => (await state()).rooms[0].active;
+  assert.equal(await active(), false);
+  assert.equal(calls.length, 0);
+
+  assert.equal(await actions.activate_sensor({ device: sensor }), true);
+  assert.equal(await active(), true);
+  await sensor.onSettings({ changedKeys: ['active_control'], newSettings: { active_control: false } });
+  await sensor.setSettings({ active_control: false });
+  assert.equal(await active(), false);
+  assert.equal(await actions.activate_sensor({ device: sensor }), true);
+  await sensor.onDeleted();
+  assert.equal(await active(), true);
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'PUT', 'GET', 'PUT', 'GET', 'PUT']);
+});
+
+test('adding Tune to paired sensors shows only confirmed spot price settings', async t => {
+  const { actions, add, calls, metadata, state, tick, tune } = await setup(t);
+  await tune.onDeleted();
+  await tick(); // The sensor-only turn provides rooms without Tune control settings.
+  calls.length = 0;
+  const added = await add('tune', tune.getData());
+  await added.setSettings({ control_on_spot_price: true, spot_price_factor_index: 50 });
+  const price = async () => {
+    const snapshot = await state();
+    assert.ok(view.hasData(snapshot));
+    return [snapshot.priceEnabled, snapshot.factor];
+  };
+  assert.deepEqual(await price(), [null, null]);
+  assert.equal(calls.length, 0);
+  assert.equal(await actions.deactivate_control_on_spot_price({ device: added }), true);
+  assert.deepEqual(await price(), [false, null]);
+  assert.deepEqual(calls.splice(0).map(c => c.method), ['PUT']);
+
+  Object.assign(metadata.controlSettings, { controlOnSpotPrice: false, spotPriceFactorIndex: 15 });
+  await tick();
+  assert.deepEqual(await price(), [false, 15]);
+  assert.equal(calls.splice(0).length, 7);
+  await added.onSettings({ changedKeys: ['spot_price_factor_index'], newSettings: { spot_price_factor_index: 0 } });
+  await added.setSettings({ spot_price_factor_index: 0 });
+  assert.deepEqual(await price(), [false, 0]);
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'PUT']);
+});
+
 test('widget uses published offsets, preserves zero and leaves absent readings unavailable', async t => {
   const { add, sensor, state, tick, calls } = await setup(t);
   const outdoor = await add('outdoor-sensor', { id: 'c', tuneId: 'house' });
@@ -314,14 +365,15 @@ test('widget commands validate the shared target, room participation and spot pr
     { method: 'GET', path: '/house/rooms', body: undefined },
     { method: 'PUT', path: '/house/rooms', body: expected },
   ]);
-  await run({ action: 'room', value: true, room: 'a' });
+  const activated = await run({ action: 'room', value: true, room: 'a' });
+  assert.equal(activated.rooms[0].active, true);
   assert.equal(sensor.getSetting('active_control'), true);
   assert.deepEqual(calls.at(-1).body, expected.map(r => ({ ...r, activeControl: true })));
   const view = await run({ action: 'room', value: false, room: 'b' });
   assert.equal(view.rooms[1].active, false);
   calls.length = 0;
-  await run({ action: 'price', value: false });
-  await run({ action: 'factor', value: 75 });
+  assert.equal((await run({ action: 'price', value: false })).priceEnabled, false);
+  assert.equal((await run({ action: 'factor', value: 75 })).factor, 75);
   assert.deepEqual(structuredClone(calls), [
     { method: 'PUT', path: '/house/controlsettings', body: { controlOnSpotPrice: false } },
     { method: 'PUT', path: '/house/controlsettings', body: { spotPriceFactorIndex: 75 } },

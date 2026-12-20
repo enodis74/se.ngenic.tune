@@ -159,7 +159,7 @@ class NgenicTunesApp extends App {
   registerSensorFlowCardActions() {
     this.homey.flow.getActionCard('activate_sensor').registerRunListener(async (args: { device: SensorDevice }) => {
       try {
-        await NgenicTunesClient.setActiveControl(args.device.getData().tuneId, args.device.getData().id, true);
+        await args.device.setActiveControl(true);
         await args.device.setSettings({ 'active_control': true });
         return true;
       } catch (error) {
@@ -170,7 +170,7 @@ class NgenicTunesApp extends App {
 
     this.homey.flow.getActionCard('deactivate_sensor').registerRunListener(async (args: { device: SensorDevice }) => {
       try {
-        await NgenicTunesClient.setActiveControl(args.device.getData().tuneId, args.device.getData().id, false);
+        await args.device.setActiveControl(false);
         await args.device.setSettings({ 'active_control': false });
         return true;
       } catch (error) {

@@ -84,17 +84,16 @@ export async function getState({ homey, query }: Request) {
     control: reading(tune, 'measure_temperature.control'),
     setpoint: reading(tune, 'measure_temperature.setpoint'),
     ...status(tune),
-    priceEnabled: tune.getSetting('control_on_spot_price') ?? null,
-    factor: tune.getSetting('spot_price_factor_index') ?? null,
+    priceEnabled: tune.spotPrice.controlOnSpotPrice ?? null,
+    factor: tune.spotPrice.spotPriceFactorIndex ?? null,
     planning: metadata?.schedules && typeof planning === 'boolean' ? planning : null,
     nextPlan: nextStart(system),
     rooms: (metadata?.rooms ?? []).map(room => {
       const id = room.nodeUuid;
       const sensor = sensors.get(id);
-      const info = { id, name: room.name || sensor?.getName(), paired: !!sensor };
+      const info = { id, name: room.name || sensor?.getName(), paired: !!sensor, active: room.activeControl };
       if (sensor) return {
         ...info,
-        active: sensor.getSetting('active_control'),
         temperature: reading(sensor, 'measure_temperature'),
         humidity: reading(sensor, 'measure_humidity'),
         ...status(sensor),
@@ -102,7 +101,6 @@ export async function getState({ homey, query }: Request) {
       const node = system.statuses.get(id);
       return {
         ...info,
-        active: room.activeControl,
         temperature: system.temperatures.get(id)?.value ?? null,
         humidity: system.humidities.get(id)?.value ?? null,
         battery: percentage(node?.battery, node?.maxBattery),

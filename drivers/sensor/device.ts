@@ -48,9 +48,16 @@ class MySensorDevice extends Device {
     this.log('Sensor device has been added');
   }
 
+  async setActiveControl(active: boolean) {
+    const { tuneId, id } = this.getData();
+    await NgenicTunesClient.setActiveControl(tuneId, id, active);
+    const room = this.homey.app.climateSystems.get(tuneId)?.metadata?.rooms.find(r => r.nodeUuid === id);
+    if (room) room.activeControl = active;
+  }
+
   async onSettings({ newSettings, changedKeys }: SettingsChange<SensorSettings>) {
     if (changedKeys.includes('active_control')) {
-      await NgenicTunesClient.setActiveControl(this.getData().tuneId, this.getData().id, newSettings.active_control);
+      await this.setActiveControl(newSettings.active_control);
     }
 
     if (changedKeys.includes('temperature_offset')) {
