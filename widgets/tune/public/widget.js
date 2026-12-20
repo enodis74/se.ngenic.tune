@@ -116,10 +116,8 @@ function start(Homey) {
       button.setAttribute('aria-checked', String(room.active));
       button.disabled = typeof room.active !== 'boolean' || !room.id;
       button.onclick = () => send('room', !room.active, room.id);
-      if (room.paired) {
-        const tr = rows.insertRow();
-        for (const text of [name, pct(room.battery), pct(room.signal)]) tr.insertCell().textContent = text;
-      }
+      const tr = rows.insertRow();
+      for (const text of [name, pct(room.battery), pct(room.signal)]) tr.insertCell().textContent = text;
     });
     el('sensors').hidden = !rows.children.length;
   }

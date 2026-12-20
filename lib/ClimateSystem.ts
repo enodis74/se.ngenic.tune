@@ -60,9 +60,9 @@ export class ClimateSystem {
     return this.metadata;
   }
 
-  private async readNodes(type: 'temperature_C' | 'humidity_relative_percent', ids: Set<string>) {
+  private async readNodes(type: 'temperature_C' | 'humidity_relative_percent', ids: Set<string>, hasTune: boolean) {
     const values = new Map<string, Reading>();
-    if (ids.size > 1) {
+    if (hasTune || ids.size > 1) {
       const rows = await optionalData(Client.getLatestMeasurements(this.id, type));
       for (const id of ids) values.set(id, reading(null));
       for (const row of rows ?? []) {
@@ -112,10 +112,13 @@ export class ClimateSystem {
   }
 
   get requestsPerUpdate() {
-    const { hasTune, hasController, temperatureNodes, indoorNodes, statusNodes } = this.requiredNodes();
-    const metadata = hasTune || indoorNodes.size ? 1 : 0;
-    const measurements = (temperatureNodes.size ? 1 : 0) + (indoorNodes.size ? 1 : 0) + (hasController ? 3 : 0);
-    return metadata + measurements + (statusNodes.size ? 1 / CLIMATE_STATUS_EVERY : 0);
+    const { hasTune, hasController, temperatureNodes, indoorNodes } = this.requiredNodes();
+    // A Tune covers its rooms even before the first metadata response.
+    const rooms = hasTune || indoorNodes.size > 0;
+    const temperature = hasTune || temperatureNodes.size ? 1 : 0;
+    const metadataAndHumidity = rooms ? 2 : 0;
+    const status = rooms ? 1 / CLIMATE_STATUS_EVERY : 0;
+    return temperature + metadataAndHumidity + status + (hasController ? 3 : 0);
   }
 
   // Share each request (including failures) only within this pass. Device updates
@@ -125,13 +128,20 @@ export class ClimateSystem {
     const statusDue = this.statusTurn++ % CLIMATE_STATUS_EVERY === 0;
 
     // Drop readings that no remaining device will refresh.
-    if (!indoorNodes.size) this.humidities.clear();
-    if (!statusNodes.size) this.statuses.clear();
     if (!hasTune) {
       this.setpoint = this.process = this.control = undefined;
-      if (!indoorNodes.size) this.metadata = undefined;
+      if (!indoorNodes.size) {
+        this.metadata = undefined;
+        this.humidities.clear();
+        this.statuses.clear();
+      }
     }
 
+    // Use the latest room list, including when only the outdoor read succeeds.
+    const withRooms = (nodes: Set<string>) => {
+      if (!hasTune || !this.metadata) return nodes;
+      return new Set([...nodes, ...this.metadata.rooms.map(room => room.nodeUuid)]);
+    };
     let metadata: Promise<Metadata> | undefined;
     let temperature: Promise<Map<string, Reading>> | undefined;
     let humidity: Promise<Map<string, Reading>> | undefined;
@@ -139,24 +149,23 @@ export class ClimateSystem {
     return {
       metadata: () => metadata ??= this.readMetadata(hasTune),
       temperature: async (id: string | undefined) => {
-        if (!id) return null;
-        temperature ??= this.readNodes('temperature_C', temperatureNodes);
+        if (!id && !hasTune) return null;
+        temperature ??= this.readNodes('temperature_C', withRooms(temperatureNodes), hasTune);
         this.temperatures = await temperature;
-        return this.temperatures.get(id)?.value ?? null;
+        return id ? this.temperatures.get(id)?.value ?? null : null;
       },
-      humidity: async (id: string) => {
-        humidity ??= this.readNodes('humidity_relative_percent', indoorNodes);
+      humidity: async (id?: string) => {
+        humidity ??= this.readNodes('humidity_relative_percent', withRooms(indoorNodes), hasTune);
         this.humidities = await humidity;
-        return this.humidities.get(id)?.value ?? null;
+        return id ? this.humidities.get(id)?.value ?? null : null;
       },
       status: (id: string | undefined) => {
-        if (!id) return undefined;
         if (!statusDue) {
-          const cached = this.statuses.get(id);
+          const cached = id ? this.statuses.get(id) : undefined;
           return cached && Promise.resolve(cached);
         }
-        statuses ??= this.readStatuses(statusNodes);
-        return statuses.then(rows => rows.get(id));
+        statuses ??= this.readStatuses(withRooms(statusNodes));
+        return statuses.then(rows => id ? rows.get(id) : undefined);
       },
       setpoint: async (id: string | undefined) => {
         this.setpoint = reading(id ? await optionalData(Client.getNodeSetpoint(this.id, id)) : null);
@@ -178,8 +187,11 @@ export class ClimateSystem {
 
   private async update() {
     const poll = this.createPoll();
-    let failed = false;
+    // Resolve the room list before an outdoor sensor can start the shared temperature read.
+    const tune = this.tune;
+    let failed = tune ? !await tune.updateState(poll) : false;
     for (const device of this.devices) {
+      if (device === tune) continue;
       if (!await device.updateState(poll)) failed = true;
     }
     this.failed = failed;

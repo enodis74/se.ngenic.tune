@@ -34,7 +34,7 @@ test('phase bars require both readings and use the same main fuse scale', () => 
   }
 });
 
-async function setup(t) {
+async function setup(t, pairSensor = true) {
   const calls = [];
   const rooms = [
     { nodeUuid: 'a', name: 'Kitchen', activeControl: false, targetTemperature: 18 },
@@ -44,9 +44,10 @@ async function setup(t) {
   const setpointSchedules = [];
   const metadata = { rooms, controlSettings, setpointSchedules };
   const values = {
-    process_value_C: 22, setpoint_value_C: 23, control_value_C: 19, humidity_relative_percent: 36,
+    process_value_C: 22, setpoint_value_C: 23, control_value_C: 19,
     power_kW: 1.5, produced_power_kW: 0.5, L1_current_A: 0, L2_current_A: 18.5,
   };
+  const readings = { temperature_C: { c: 0, a: 20 }, humidity_relative_percent: { a: 36 } };
   t.mock.method(Client, 'sendHttpRequest', async (url, method, token, body, query) => {
     const path = url.slice(Client.API_URL.length);
     calls.push({ method, path, body });
@@ -58,13 +59,15 @@ async function setup(t) {
     if (path === '/house/rooms') return structuredClone(rooms);
     if (path.endsWith('/nodestatus')) return [
       { nodeUuid: 'c', battery: 0, maxBattery: 4 },
+      { nodeUuid: 'a', battery: 3, maxBattery: 4, radioStatus: 0, maxRadioStatus: 2 },
+      { nodeUuid: 'b', battery: 0, maxBattery: 4, radioStatus: 1, maxRadioStatus: 0 },
       { nodeUuid: 'han', radioStatus: 3, maxRadioStatus: 4 },
       { nodeUuid: 'opto', battery: 3, maxBattery: 4, radioStatus: 1, maxRadioStatus: 2 },
     ];
-    if (path.endsWith('/measurements/latest')) return [
-      { uuid: 'c', measurementType: query.type, measurement: { value: 0 } },
-      { uuid: 'a', measurementType: query.type, measurement: { value: 20 } },
-    ];
+    if (path.endsWith('/measurements/latest')) {
+      const nodes = path.startsWith('/second/') ? { a: 16 } : readings[query.type];
+      return Object.entries(nodes).map(([uuid, value]) => ({ uuid, measurementType: query.type, measurement: { value } }));
+    }
     if (path.endsWith('/latest')) return { value: path.startsWith('/second/') ? 16 : values[query.type] };
     if (query?.from) {
       const totals = query.type === 'energy_kWH' ? { day: 1.5, month: 120, year: 420 } : { day: 0, year: 11 };
@@ -106,12 +109,12 @@ async function setup(t) {
     return device;
   }
   const tune = await add('tune', { id: 'house', controllerId: 'c' }, 'House');
-  const sensor = await add('sensor', { id: 'a', tuneId: 'house' }, 'Kitchen');
+  const sensor = pairSensor && await add('sensor', { id: 'a', tuneId: 'house' }, 'Kitchen');
   const context = system => ({ homey: app.homey, query: { system } });
   const state = (id = 'house') => getState(context(id));
   const run = body => command({ ...context('house'), body });
   return {
-    actions, add, autocomplete, calls, metadata, rooms, run, sensor, setpointSchedules, state,
+    actions, add, autocomplete, calls, metadata, readings, rooms, run, sensor, setpointSchedules, state,
     tick: () => tick?.(), track, tune, values,
   };
 }
@@ -185,9 +188,11 @@ test('widget selection and cached reads stay local across multiple systems and r
   assert.equal(calls.length, 0);
   await tick();
   await tick();
-  assert.equal(calls.splice(0).length, 7 + 6);
+  assert.equal(calls.splice(0).length, 7 + 7);
   const views = await Promise.all([state(), state('second'), state()]);
   assert.deepEqual(views.map(view => view.indoor), [22, 16, 22]);
+  assert.deepEqual(views.map(view => view.rooms[0].temperature), [20, 16, 20]);
+  assert.deepEqual(views.map(view => view.rooms[0].humidity), [36, 16, 36]);
   await tune.onDeleted();
   assert.equal(await state(), null);
   await assert.rejects(run({ action: 'refresh' }));
@@ -202,10 +207,10 @@ test('widget selection and cached reads stay local across multiple systems and r
 test('a failed initial humidity read leaves Tune and sensor readings visible without a success time', async t => {
   const { sensor, state, tick } = await setup(t);
   assert.equal(view.hasData(await state()), false);
-  const latest = Client.getNodeMeasurementLatest;
-  const failure = t.mock.method(Client, 'getNodeMeasurementLatest', async (system, node, query) => {
-    if (query.type === 'humidity_relative_percent') throw new Error('offline');
-    return latest(system, node, query);
+  const latest = Client.getLatestMeasurements;
+  const failure = t.mock.method(Client, 'getLatestMeasurements', async (system, type) => {
+    if (type === 'humidity_relative_percent') throw new Error('offline');
+    return latest(system, type);
   });
   await tick();
   const partial = await state();
@@ -222,6 +227,45 @@ test('a failed initial humidity read leaves Tune and sensor readings visible wit
   assert.ok(Number.isFinite(recovered.updatedAt));
   assert.equal(recovered.rooms[0].humidity, 36);
   assert.equal(recovered.stale, false);
+});
+
+test('room snapshots switch between raw and published readings as sensors are paired and removed', async t => {
+  const { add, calls, readings, rooms, state, tick } = await setup(t, false);
+  rooms.push({ nodeUuid: 'd', name: 'Hall', activeControl: true });
+  readings.temperature_C.b = 0;
+  readings.humidity_relative_percent.b = 0;
+  readings.temperature_C.d = 19;
+  await tick();
+  assert.equal(calls.splice(0).length, 7);
+  const raw = (await state()).rooms;
+  assert.deepEqual(raw, [
+    { id: 'a', name: 'Kitchen', paired: false, active: false, temperature: 20, humidity: 36, battery: 75, signal: 0 },
+    { id: 'b', name: 'Office', paired: false, active: true, temperature: 0, humidity: 0, battery: 0, signal: null },
+    { id: 'd', name: 'Hall', paired: false, active: true, temperature: 19, humidity: null, battery: null, signal: null },
+  ]);
+  const a = await add('sensor', { id: 'a', tuneId: 'house' });
+  await a.setSettings({ temperature_offset: 1.5, humidity_offset: -2 });
+  const pending = (await state()).rooms[0];
+  assert.equal(pending.paired, true);
+  assert.deepEqual([pending.temperature, pending.humidity], [null, null]);
+  assert.equal(calls.length, 0);
+  await tick();
+  assert.equal(calls.splice(0).length, 7);
+  const adjusted = { ...raw[0], paired: true, temperature: 21.5, humidity: 34 };
+  for (let i = 0; i < 50; i++) {
+    assert.deepEqual((await state()).rooms, [adjusted, raw[1], raw[2]]);
+  }
+  assert.equal(calls.length, 0);
+
+  await add('sensor', { id: 'b', tuneId: 'house' });
+  await add('sensor', { id: 'd', tuneId: 'house' });
+  await tick();
+  assert.equal(calls.splice(0).length, 7);
+  const paired = [adjusted, { ...raw[1], paired: true }, { ...raw[2], paired: true }];
+  assert.deepEqual((await state()).rooms, paired);
+  await a.onDeleted();
+  assert.deepEqual((await state()).rooms, [raw[0], paired[1], paired[2]]);
+  assert.equal(calls.length, 0);
 });
 
 test('widget uses published offsets, preserves zero and leaves absent readings unavailable', async t => {

@@ -15,15 +15,23 @@ async function withApi(measurementResponse, run) {
     if (url.pathname === '/tunes/tune') {
       data = {
         controlSettings: { controlOnSpotPrice: false, spotPriceFactorIndex: 1 },
-        rooms: [{ activeControl: false, targetTemperature: 18 }, { activeControl: true, targetTemperature: 21 }],
+        rooms: [
+          { nodeUuid: 'a', activeControl: false, targetTemperature: 18 },
+          { nodeUuid: 'b', activeControl: true, targetTemperature: 21 },
+        ],
         setpointSchedules: [],
       };
     } else if (url.pathname.endsWith('/nodestatus')) {
       data = [{ nodeUuid: 'controller', battery: 3, maxBattery: 4, radioStatus: 2, maxRadioStatus: 4 }];
     } else if (url.pathname.endsWith('/latest')) {
-      const result = measurementResponse(url.searchParams.get('type'));
+      const measurementType = url.searchParams.get('type');
+      const result = measurementResponse(measurementType);
       response.writeHead(result.status, { 'Content-Type': 'application/json', ...result.headers });
-      response.end(result.body);
+      if (url.pathname.endsWith('/measurements/latest') && result.status === 200) {
+        response.end(JSON.stringify([{ uuid: 'controller', measurementType, measurement: JSON.parse(result.body) }]));
+      } else {
+        response.end(result.body);
+      }
       return;
     } else {
       response.writeHead(404);

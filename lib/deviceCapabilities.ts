@@ -34,7 +34,7 @@ export async function readMeasurement(request: Promise<Measurement | Measurement
   return measurementValue(Array.isArray(data) ? data[0] : data);
 }
 
-function percentage(value: number | null | undefined, maximum: number | null | undefined) {
+export function percentage(value: number | null | undefined, maximum: number | null | undefined) {
   if (!isFiniteNumber(maximum) || maximum <= 0 ||
       !isFiniteNumber(value) || value < 0 || value > maximum) return null;
   return value / maximum * 100;

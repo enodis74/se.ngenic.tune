@@ -1,5 +1,6 @@
 import type { Device } from 'homey';
 import type { ClimateSystem } from '../../lib/ClimateSystem';
+import { percentage } from '../../lib/deviceCapabilities';
 import type { TuneHomey } from '../../lib/devices';
 import type TuneDevice = require('../../drivers/tune/device');
 import type HanDevice = require('../../drivers/track-han/device');
@@ -88,13 +89,24 @@ export async function getState({ homey, query }: Request) {
     planning: metadata?.schedules && typeof planning === 'boolean' ? planning : null,
     nextPlan: nextStart(system),
     rooms: (metadata?.rooms ?? []).map(room => {
-      const sensor = sensors.get(room.nodeUuid);
-      return {
-        id: room.nodeUuid, name: room.name || sensor?.getName(), paired: !!sensor,
-        active: sensor ? sensor.getSetting('active_control') : room.activeControl,
+      const id = room.nodeUuid;
+      const sensor = sensors.get(id);
+      const info = { id, name: room.name || sensor?.getName(), paired: !!sensor };
+      if (sensor) return {
+        ...info,
+        active: sensor.getSetting('active_control'),
         temperature: reading(sensor, 'measure_temperature'),
         humidity: reading(sensor, 'measure_humidity'),
         ...status(sensor),
+      };
+      const node = system.statuses.get(id);
+      return {
+        ...info,
+        active: room.activeControl,
+        temperature: system.temperatures.get(id)?.value ?? null,
+        humidity: system.humidities.get(id)?.value ?? null,
+        battery: percentage(node?.battery, node?.maxBattery),
+        signal: percentage(node?.radioStatus, node?.maxRadioStatus),
       };
     }),
   };

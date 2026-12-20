@@ -11,6 +11,11 @@ const humidity = 'humidity_relative_percent';
 const row = (uuid, measurementType, value) => ({
   uuid, measurementType, measurement: { value, hasValue: true, time: '2025-01-01T10:00Z' },
 });
+const tuneRequests = [
+  '/house', '/house/measurements/c/latest?setpoint_value_C', '/house/measurements/c/latest?process_value_C',
+  '/house/measurements/latest?temperature_C', '/house/measurements/c/latest?control_value_C',
+  '/house/nodestatus', '/house/measurements/latest?humidity_relative_percent',
+];
 
 async function installation(t) {
   const calls = [];
@@ -84,7 +89,7 @@ async function installation(t) {
   async function startup() {
     for (let i = 0; i < app.climateSystems.size; i++) await climate();
   }
-  return { app, add, calls, rooms, readings, startup, delay, climate, track: intervals.get(45000) };
+  return { app, add, calls, rooms, readings, statuses, startup, delay, climate, track: intervals.get(45000) };
 }
 
 test('rotation rounds the complete cost upward and accounts for the shared Track rotation', () => {
@@ -101,14 +106,14 @@ test('rotation rounds the complete cost upward and accounts for the shared Track
 
 test('registration changes the interval only when the shared request cost requires it', async t => {
   const { app, add, calls, rooms, delay, climate } = await installation(t);
-  await add('tune', 'c');
+  const tune = await add('tune', 'c');
   await add('outdoor-sensor', 'c');
   const system = app.climateSystems.get('house');
-  assert.equal(system.requestsPerUpdate, 5.2);
+  assert.equal(system.requestsPerUpdate, 6.2);
   assert.equal(delay(), 1000);
   await climate();
-  assert.equal(calls.splice(0).length, 6);
-  assert.equal(delay(), 60000);
+  assert.equal(calls.splice(0).length, 7);
+  assert.equal(delay(), 90000);
 
   const sensors = [await add('sensor', 'a')];
   assert.equal(delay(), 90000);
@@ -128,7 +133,62 @@ test('registration changes the interval only when the shared request cost requir
     assert.deepEqual(sensor.errors, []);
     await sensor.onDeleted();
   }
+  assert.equal(delay(), 90000);
+  await tune.onDeleted();
   assert.equal(delay(), 60000);
+});
+
+test('Tune alone follows the room list using two aggregate reads and the shared status cadence', async t => {
+  const { app, add, calls, rooms, readings, statuses, delay, climate } = await installation(t);
+  const tune = await add('tune', 'c');
+  const system = app.climateSystems.get('house');
+  assert.equal(system.requestsPerUpdate, 6.2);
+  readings[temperature].push(row('other', temperature, 99));
+  readings[humidity].push(row('other', humidity, 99));
+  await climate();
+  assert.equal(delay(), 90000);
+  assert.deepEqual(calls.splice(0), tuneRequests);
+  assert.equal(system.devices.size, 1);
+  assert.deepEqual([...system.temperatures.keys()].sort(), ['a', 'b', 'c']);
+  assert.deepEqual([...system.humidities.keys()].sort(), ['a', 'b']);
+  assert.deepEqual([...system.statuses.keys()].sort(), ['a', 'b', 'c']);
+  assert.equal(system.humidities.get('a').value, 0);
+  assert.equal(system.temperatures.get('b').value, 22);
+
+  rooms.push({ nodeUuid: 'd', activeControl: false });
+  readings[temperature] = [row('d', temperature, 0), row('a', temperature, 17)];
+  readings[temperature][1].measurement.hasValue = false;
+  readings[humidity] = Object.assign(new Error('204'), { code: 'NGENIC_NO_CONTENT' });
+  statuses.shift(); // Room B disappears from the next status response.
+  for (let turn = 2; turn <= 6; turn++) {
+    await climate();
+    assert.equal(calls.includes('/house/nodestatus'), turn === 6);
+    assert.equal(calls.splice(0).length, turn === 6 ? 7 : 6);
+    assert.equal(system.statuses.has('b'), turn < 6);
+  }
+  assert.equal(system.temperatures.get('d').value, 0);
+  assert.equal(system.temperatures.get('a').value, null);
+  assert.equal(system.temperatures.get('b').value, null);
+  assert.equal(system.humidities.get('a').value, null);
+  assert.deepEqual(tune.errors, []);
+});
+
+test('outdoor polling still matches rooms from the last successful Tune metadata on a failed turn', async t => {
+  const { app, add, readings, climate } = await installation(t);
+  const outside = await add('outdoor-sensor', 'c');
+  await add('tune', 'c');
+  await climate();
+  const system = app.climateSystems.get('house');
+  const updatedAt = system.updatedAt;
+  assert.equal(system.temperatures.get('a').value, 20);
+  t.mock.method(Client, 'getTune', async () => { throw new Error('offline'); });
+  readings[temperature] = [row('c', temperature, -2), row('a', temperature, 19)];
+  await climate();
+  assert.equal(system.failed, true);
+  assert.equal(system.updatedAt, updatedAt);
+  assert.equal(outside.values.measure_temperature, -2);
+  assert.equal(system.temperatures.get('a').value, 19);
+  assert.equal(system.humidities.get('a').value, 0);
 });
 
 test('two full systems start 75 seconds apart and keep separate status turns', async t => {
@@ -171,12 +231,7 @@ test('one complete system shares seven requests, projects metadata and publishes
   await outside.setSettings({ temperature_offset: -2 });
   await a.setSettings({ temperature_offset: 1, humidity_offset: 3 });
   await startup();
-  const expected = [
-    '/house', '/house/measurements/c/latest?setpoint_value_C', '/house/measurements/c/latest?process_value_C',
-    '/house/measurements/latest?temperature_C', '/house/measurements/c/latest?control_value_C',
-    '/house/nodestatus', '/house/measurements/latest?humidity_relative_percent',
-  ];
-  assert.deepEqual(calls.splice(0), expected);
+  assert.deepEqual(calls.splice(0), tuneRequests);
   assert.equal(tune.values.target_temperature, 21);
   assert.equal(tune.values.in_planning, true);
   assert.equal(tune.getSetting('spot_price_factor_index'), 2);
@@ -199,10 +254,10 @@ test('one complete system shares seven requests, projects metadata and publishes
   assert.equal(system.metadata.schedules[0].extra, undefined);
   assert.equal(system.statuses.get('a').extra, undefined);
   assert.equal(system.statuses.has('other'), false);
-  const regular = expected.filter(path => !path.endsWith('/nodestatus'));
+  const regular = tuneRequests.filter(path => !path.endsWith('/nodestatus'));
   for (let turn = 2; turn <= 11; turn++) {
     await climate();
-    assert.deepEqual(calls.splice(0), turn === 6 || turn === 11 ? expected : regular);
+    assert.deepEqual(calls.splice(0), turn === 6 || turn === 11 ? tuneRequests : regular);
     assert.equal(a.values.measure_battery, 50);
     assert.equal(b.values.measure_battery, 0);
     assert.equal(tune.values.measure_signal_strength, 50);
@@ -272,17 +327,20 @@ test('rotation isolates systems, shrinks requests on removal and stops at zero d
   const second = await add('outdoor-sensor', 'c', 'second');
   await startup();
   assert.equal(calls.length, 8);
-  assert.ok(calls.includes('/house/measurements/a/latest?humidity_relative_percent'));
+  assert.ok(calls.includes('/house/measurements/latest?humidity_relative_percent'));
+  const system = app.climateSystems.get('house');
+  assert.equal(system.temperatures.get('b').value, 22);
   assert.equal(outside.values.measure_temperature, 0);
   assert.equal(second.values.measure_temperature, -7);
   calls.length = 0;
   await a.onDeleted();
   await climate();
-  assert.equal(calls.length, 5);
-  assert.ok(calls.includes('/house/measurements/c/latest?temperature_C'));
+  assert.equal(calls.length, 6);
+  assert.ok(calls.includes('/house/measurements/latest?temperature_C'));
+  assert.ok(calls.includes('/house/measurements/latest?humidity_relative_percent'));
   assert.equal(tune.values['measure_temperature.outside'], outside.values.measure_temperature);
-  const system = app.climateSystems.get('house');
-  assert.equal(system.humidities.size, 0);
+  assert.equal(system.humidities.get('a').value, 0);
+  assert.equal(system.humidities.get('b').value, 45);
   calls.length = 0;
   await climate();
   assert.deepEqual(calls.splice(0), ['/second/measurements/c/latest?temperature_C']);
@@ -290,6 +348,7 @@ test('rotation isolates systems, shrinks requests on removal and stops at zero d
   await climate();
   assert.deepEqual(calls.splice(0), ['/house/measurements/c/latest?temperature_C']);
   assert.equal(system.metadata, undefined);
+  assert.equal(system.humidities.size, 0);
   assert.equal(system.control, undefined);
   assert.equal(system.statuses.size, 0);
   await outside.onDeleted();

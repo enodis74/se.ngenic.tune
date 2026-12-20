@@ -35,6 +35,9 @@ class MyTuneDevice extends Device {
         await this.setCapabilityValue('in_planning', planning);
       }
 
+      // Refresh all rooms even when no indoor sensor is paired separately.
+      await poll.humidity();
+
       this.log('updateState completed');
       return true;
     }

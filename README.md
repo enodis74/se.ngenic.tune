@@ -32,14 +32,17 @@ page indicator or use the left and right arrow keys to change pages.
 - **Climate** shows the indoor process temperature and the whole-house target.
   The outdoor reading includes the local offset if an outdoor sensor is paired.
   If a Track is paired to this Tune, its power appears beside the outdoor reading.
-- **Rooms** switches each room's participation in heating regulation. At least
-  one room must remain active. Pair indoor sensors to see their temperature
-  and humidity with local offsets. A dash indicates a missing reading.
+- **Rooms** shows temperature and humidity for every room and lets you choose
+  which rooms participate in heating regulation. At least one must remain
+  active. A separately paired sensor shows its Homey readings with local
+  offsets. Other rooms show raw Ngenic readings. A dash indicates a missing
+  reading, even when a paired sensor has a raw value available.
 - **Spot price control** enables price-based regulation and adjusts its
   influence from 0 to 100%. The page shows planning status and the next
   start when the schedule includes an unambiguous future time.
 - **System** shows the controller's control temperature, setpoint, battery and
-  signal strength. Expand **Indoor sensors** for paired sensor status.
+  signal strength. Expand **Indoor sensors** for battery and signal readings
+  from all room sensors.
 - **Energy** appears when a Track is paired to this Tune. If there are several,
   select one on this page. Both Climate and Energy show the selected device's
   power in watts. The selection lasts while the widget is open.
@@ -77,10 +80,11 @@ each system, including shared measurements and less frequent status reads.
 The full rotation is rounded up to 30-second increments. System starts are
 evenly spaced at least one minute apart.
 
-A single Tune is checked every minute. A Tune with indoor sensors is checked
-every 90 seconds, whether it has one sensor or ten. Two such systems each
-update every 150 seconds, with their starts 75 seconds apart. A newly added
-device receives readings on its system's next turn.
+A single Tune with a controller is checked every 90 seconds, regardless of
+how many indoor sensors are paired separately. Two such systems each update
+every 150 seconds, with their starts 75 seconds apart. A single system with
+only sensors updates every minute. A newly added device receives readings
+on its system's next turn.
 
 Tune reads rooms, control settings and schedules together. Indoor sensors
 without a paired Tune use the rooms endpoint. One status request covers the
@@ -88,9 +92,12 @@ controller and indoor sensors on the first update and every five system turns
 thereafter. Adding a Tune or indoor sensor makes status due on the next turn.
 Homey keeps the last battery and signal readings between checks.
 
-When several nodes need the same temperature or humidity measurement, the
-app requests that type once for all nodes. A poll can return the same reading
-as the previous poll.
+For a paired Tune, each turn uses one aggregate temperature request and one
+aggregate humidity request. The app matches readings and status to the room
+list even when no widget is open. Without a paired Tune, the app requests
+each measurement type only for paired sensors and uses an aggregate request
+when several nodes need that type. A poll can return the same reading as the
+previous poll.
 Tune and its outdoor sensor use the same raw controller temperature. The
 outdoor sensor's offset affects only its own Homey reading.
 
@@ -148,7 +155,9 @@ open `widgets/tune/public/index.html` in a browser with a mock Homey bridge.
 Call `onHomeyReady` with `ready`, `__` for the locale strings, `getSettings`
 returning a selected system and `api` returning synthetic snapshots. Check
 both languages and themes, the four seasonal images, long scrollable lists,
-missing values and rejected commands. Check four pages without Track, then
+missing values and rejected commands. Compare Rooms and the expanded sensor
+list with no indoor sensors paired, some paired and all paired. Check that
+only paired sensors show local offsets. Check four pages without Track, then
 add HAN and Opto snapshots for the same Tune. Switch Tracks and verify the
 power on Climate, the phase scale on HAN and the independent times on Energy.
 Verify that only explicit user actions send commands.
