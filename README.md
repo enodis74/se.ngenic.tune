@@ -1,15 +1,19 @@
 # Ngenic Tune
 
-Control your Ngenic Tune system from within Homey.
+Control your Ngenic Tune heating system from Homey, use sensor readings in
+Flows and monitor energy with Track HAN or Track Opto. The app requires
+Homey firmware 12.3.0 or later.
 
-Integrate the Ngenic Tune sensors into Homey and use in automation flows.
+## Getting started
 
-To get started, you need to get an access token from the Ngenic Developer Portal (developer.ngenic.se).
- - Click on "GET ACCESS TOKEN"
- - Login with your Ngenic user account
- - Click on "GENERATE TOKEN"
- - Copy the generated access token and paste it into the Ngenic Tune Homey app settings
- - Tap "Save changes"
+1. Open the [Ngenic Developer Portal](https://developer.ngenic.se) and select
+   **GET ACCESS TOKEN**.
+2. Log in with your Ngenic account and select **GENERATE TOKEN**.
+3. Paste the token into **Personal Access Token** in the Ngenic Tune app
+   settings in Homey and tap **Save changes**. Keep the token private.
+4. Add **Tune** in Homey to control the system and use the dashboard widget.
+   Add individual indoor or outdoor sensors for separate Homey devices, Flows
+   and local offsets. Add a Track device to monitor its meter.
 
 ## Temperature control and readings
 
@@ -19,19 +23,28 @@ rooms. Selecting indoor sensors determines which readings Tune averages for
 heating control.
 
 The outdoor sensor represents the heat pump's outdoor sensor. Its appearance
-depends on the heat pump model. Temperature and humidity offsets adjust the
-readings in Homey only. Settings and Flow actions apply offsets to the latest
-raw reading without requesting a new measurement.
+depends on the heat pump model. Indoor and outdoor sensors support temperature
+offsets from −5 to +5 °C. Indoor sensors also support humidity offsets from
+−20 to +20 percentage points. Homey limits the result to 0–100% humidity.
+Device settings and Flow actions apply offsets to the latest raw reading
+without requesting a new measurement. These adjustments affect Homey readings
+only. They leave Tune's heating regulation unchanged.
 
 ## Dashboard widget
 
 Add **Ngenic Tune** to a Homey dashboard and select a paired Tune in the
-widget settings. Each widget follows one system. Swipe horizontally, tap a
-page indicator or use the left and right arrow keys to change pages.
+widget settings. Each widget follows one system. The background photo changes
+automatically with the local calendar. Winter starts in December, spring in
+March, summer in June and autumn in September. The photo and shading stay
+fixed across pages in both light and dark mode.
+
+Swipe horizontally, tap a page indicator or use the left and right arrow
+keys to change pages.
 The page indicator and update time follow the page when it settles. Dot and
 keyboard navigation respect the system's reduced-motion preference.
 
-- **Climate** shows the indoor process temperature and the whole-house target.
+- **Climate** shows the indoor temperature and lets you adjust the whole-house
+  target in 0.5 °C steps from 12 to 25 °C.
   The outdoor reading includes the local offset if an outdoor sensor is paired.
   If a Track is paired to this Tune, its power appears beside the outdoor reading.
 - **Rooms** shows temperature and humidity for every room and lets you choose
@@ -49,15 +62,17 @@ keyboard navigation respect the system's reduced-motion preference.
   select one on this page. Both Climate and Energy show the selected device's
   power in watts. The selection lasts while the widget is open.
 
-Track HAN shows net power. Positive values mean grid import and negative
-values mean export. The table shows both directions in kWh for today, this
-month and this year. Each phase bar uses the same main fuse rating from Tune.
+Track HAN shows net power, phase currents and signal strength. Positive power
+means grid import and negative power means export. The table shows both
+directions in kWh for today, this month and this year. Each phase bar uses
+the same main fuse rating from Tune.
 Green indicates less than 80% of the rating, orange indicates 80% through
 100%, and red indicates a current above the rating. Without a valid fuse
 rating, the page shows currents in amperes without bars.
 
-Track Opto shows power, imported energy, battery and signal strength. The
-energy source depends on the meter, which can also measure district heating.
+Track Opto shows power, imported energy in kWh for the same three periods,
+battery level and signal strength. Depending on the meter, it can monitor
+electricity or district heating.
 
 Visible widgets read the app's local state every 30 seconds. Opening several
 widgets adds no periodic Ngenic requests. Available readings appear even
@@ -69,7 +84,8 @@ joins an update already in progress. Removing a Tune makes its widget
 unavailable until the selected system is paired again.
 
 On Energy the footer shows the selected Track's last successful update.
-The clock beside kWh shows when its slower energy totals last updated.
+The clock beside kWh shows the last complete update of the energy totals.
+If a request fails partway through, some totals can be newer than that time.
 Each time shows a dash until the corresponding update succeeds. Refresh on
 Energy reads the latest published Homey values without polling Ngenic.
 
@@ -103,8 +119,11 @@ previous poll.
 Tune and its outdoor sensor use the same raw controller temperature. The
 outdoor sensor's offset affects only its own Homey reading.
 
-Track devices take turns independently every 45 seconds. Each Track device
-requests status and energy on its first update and every 20 turns thereafter.
+Track devices share a separate 45-second rotation. Each Track device
+requests status and energy on its first update and every 20 of its own turns
+thereafter. With one Track this is every 15 minutes. With two, each updates
+power every 90 seconds and totals every 30 minutes. Daily, monthly and yearly
+totals use the start of each period in Homey's time zone.
 The first climate turn normally follows a one-second registration window.
 With multiple Track devices, the app allows an extra minute for their initial
 energy reads before starting the climate rotation.
@@ -182,8 +201,10 @@ that npm can list as extraneous. Neither command deploys the app.
 The Homey app version is maintained in `.homeycompose/app.json`, with release
 notes in `.homeychangelog.json`. Homey Compose generates the root `app.json`.
 
-For API troubleshooting, use `npm run diagnose` and follow the
-[diagnostic script instructions](scripts/README-diagnostics.md). Reports are
-stored locally in `diagnostics/` and excluded from Git and the Homey app package.
-The diagnostic script, tests and agent instructions are also excluded from the
-Homey app package.
+For API troubleshooting, follow the
+[diagnostic script instructions](scripts/README-diagnostics.md).
+`npm run diagnose` makes live, read-only requests and consumes API quota.
+Reports in `diagnostics/` may contain personal data. Keep them private.
+Git and the Homey package exclude this directory. The package also excludes
+the diagnostic script, tests and developer documentation. `README.txt` is
+the plain-text description for the Homey App Store.

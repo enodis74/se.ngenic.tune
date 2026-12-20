@@ -33,6 +33,9 @@
   The Homey CLI generates the root `app.json`; do not edit it directly.
 - The Homey release version lives in `.homeycompose/app.json`, with release notes
   in `.homeychangelog.json`. The npm package version is separate.
+- `README.txt` is the English, plain-text Homey App Store description. Keep setup
+  and usage instructions there. Use `README.md` for architecture and repeatable
+  development and testing procedures.
 
 ## Verification
 
@@ -43,13 +46,15 @@
 - `npm test` runs all offline tests. `npm run test:tune` runs the Tune subset.
   Both compile first and load the emitted JavaScript. Use fake credentials
   and simulated responses. Tune tests require a loopback HTTP port.
-- `npm run test:diagnostics` checks the standalone JavaScript diagnostic script.
+- `npm run test:diagnostics` checks the standalone JavaScript diagnostic script
+  with simulated responses. `npm run diagnose` contacts Ngenic and uses API quota.
 - For packaging, run `npm run validate` for publish-level Homey CLI validation,
   then `npm run package` to build and check the production dependency tree.
   Validation alone can leave `.homeybuild/` without runtime dependencies.
   Inspect the generated app, all driver and device modules, shared libraries
   and packaged dependencies before deployment. Check the widget API, public
   files, seasonal photographs and light and dark previews in the build.
+  Verify that `README.txt` is present and repository-only files are excluded.
 
 ## API and device behavior
 
@@ -67,9 +72,16 @@
   missing reading. Do not retry individual nodes for an empty result.
 - Keep the climate request estimate aligned with the actual reads and reuse
   node status between checks. Run the timer and cooldown tests with `npm test`.
-- Widget selection and snapshot reads must use only registered systems and
-  local state. Only an explicit refresh may request a shared climate turn.
-  Keep the timestamp tied to a successful turn and reuse published offsets.
+- Widget selection and snapshot reads use local state. A climate refresh
+  starts or joins a shared poll. Energy refresh reads published Track values.
+  Keep the last successful climate, Track and energy update times separate.
+- For a paired Tune, retain aggregate measurements and status for all room
+  nodes. Use published Homey readings for paired sensors, including missing
+  values and local offsets. Use raw readings only for unpaired room sensors.
+- Match Track devices by stored `tuneId`. Preserve the 45-second shared rotation,
+  status and energy reads every 20 device turns, and the first returned energy
+  value per period. HAN net power is import minus production. Opto uses the raw
+  battery reading when there is no positive maximum.
 - The shared client honors `Retry-After` on HTTP 429. Its presence on a
   successful response alone does not indicate throttling.
 - Apply offsets in the device using the raw reading. Use fresh room data for
@@ -85,5 +97,6 @@
   JSON parser error messages can contain response data; use metadata-only errors.
 - Never commit real credentials, customer identifiers in examples, or diagnostic
   reports. Keep test data synthetic and real reports under ignored `diagnostics/`.
-- Keep scripts, tests, reports, `AGENTS.md` and workspace files out of the Homey
-  package using `.homeyignore`. Keep reusable scripts and tests in version control.
+- Use `.homeyignore` to exclude scripts, tests, reports, contributor documentation,
+  the npm lockfile and workspace files from the Homey package. Keep reusable
+  scripts, tests and the lockfile in version control.
