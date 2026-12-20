@@ -40,14 +40,11 @@ body::before, body::after {
 }
 body::before { background: #433b24 var(--photo, none) center / cover no-repeat; }
 body::after {
-  background: linear-gradient(to bottom, #20120208, rgb(var(--ink) / 48%) 22%, rgb(var(--ink) / var(--shade)) 68%, #1a190fea);
+  background: linear-gradient(to bottom, transparent, rgb(var(--ink) / 35%) 19%, rgb(var(--ink) / 42%) 49%, rgb(var(--ink) / var(--shade)) 82%, #191912f2);
 }
 body[data-season="winter"] { --ink: 17 31 49; }
 body[data-season="spring"] { --ink: 21 38 10; }
 body[data-season="autumn"] { --ink: 49 25 7; }
-body[data-page="0"]::after {
-  background: linear-gradient(to bottom, transparent, rgb(var(--ink) / 35%) 19%, rgb(var(--ink) / 42%) 49%, rgb(var(--ink) / var(--shade)) 82%, #191912f2);
-}
 body[data-season="winter"]::after { background-color: #121b2c33; }
 button, input { cursor: pointer; margin: 0; font: inherit; color: inherit; }
 button {
