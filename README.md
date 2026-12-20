@@ -28,6 +28,8 @@ raw reading without requesting a new measurement.
 Add **Ngenic Tune** to a Homey dashboard and select a paired Tune in the
 widget settings. Each widget follows one system. Swipe horizontally, tap a
 page indicator or use the left and right arrow keys to change pages.
+The page indicator and update time follow the page when it settles. Dot and
+keyboard navigation respect the system's reduced-motion preference.
 
 - **Climate** shows the indoor process temperature and the whole-house target.
   The outdoor reading includes the local offset if an outdoor sensor is paired.
@@ -161,6 +163,14 @@ only paired sensors show local offsets. Check four pages without Track, then
 add HAN and Opto snapshots for the same Tune. Switch Tracks and verify the
 power on Climate, the phase scale on HAN and the independent times on Energy.
 Verify that only explicit user actions send commands.
+
+For navigation checks, use a touch screen or browser touch emulation. Drag
+partway and pause to see both pages, then try short drags and fast swipes in
+both directions. Check that the background and footer stay in place. Scroll
+the room and status lists vertically, adjust the price slider and change
+Tracks. Send a snapshot during a drag and check that scrolling continues.
+Remove the last Track while viewing Energy and check that System appears.
+Repeat dot and arrow navigation with reduced motion enabled.
 
 `npm run validate` runs Homey Compose and publish-level validation. The CLI
 can rebuild `.homeybuild/` without copying production dependencies during

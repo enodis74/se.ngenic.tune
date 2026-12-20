@@ -45,7 +45,8 @@ function start(Homey) {
   const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
   const temp = n => Number.isFinite(n) ? degrees.format(n) + '°' : '—';
   const pct = n => Number.isFinite(n) ? percent.format(n / 100) : '—';
-  const pages = Array.from(document.querySelectorAll('section'));
+  const pager = document.querySelector('main');
+  const pages = Array.from(pager.querySelectorAll('section'));
   const dots = Array.from(document.querySelectorAll('nav button'));
   const system = Homey.getSettings().system?.id;
   const query = '?system=' + encodeURIComponent(system);
@@ -59,13 +60,11 @@ function start(Homey) {
   document.querySelectorAll('[data-i18n]').forEach(node => { node.textContent = t(node.dataset.i18n); });
   document.querySelectorAll('[data-label]').forEach(node => node.setAttribute('aria-label', t(node.dataset.label)));
 
-  function showPage(index) {
+  function renderPage(index) {
     const count = track ? pages.length : pages.length - 1;
     page = Math.max(0, Math.min(index, count - 1));
     document.body.dataset.page = page;
-    const visible = hasData(state);
-    pages.forEach((section, i) => { section.hidden = i !== page || !visible; });
-    el('empty').hidden = visible;
+    pages.forEach((section, i) => { section.inert = i !== page; });
     dots.forEach((dot, i) => {
       if (i === page) dot.setAttribute('aria-current', 'page');
       else dot.removeAttribute('aria-current');
@@ -78,23 +77,28 @@ function start(Homey) {
     el('refresh').setAttribute('aria-label', t(energy ? 'readTrack' : 'refresh'));
   }
 
+  function showPage(index) {
+    pager.scrollTo({ left: index * pager.clientWidth });
+  }
+
+  // Keep the footer on the current page until the browser finishes snapping.
+  const scrollEvent = 'onscrollend' in pager ? 'scrollend' : 'scroll';
+  pager.addEventListener(scrollEvent, () => {
+    const width = pager.clientWidth;
+    const index = Math.round(pager.scrollLeft / width);
+    if (index !== page && Math.abs(pager.scrollLeft - index * width) < 1) renderPage(index);
+  });
+
   dots.forEach((dot, i) => { dot.onclick = () => showPage(i); });
   el('badge').onclick = () => showPage(2);
   document.addEventListener('keydown', event => {
     if (event.target.matches('input, select') || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-    showPage(page + (event.key === 'ArrowLeft' ? -1 : 1));
-    dots[page].focus();
+    event.preventDefault();
+    const next = page + (event.key === 'ArrowLeft' ? -1 : 1);
+    if (!dots[next] || dots[next].hidden) return;
+    showPage(next);
+    dots[next].focus();
   });
-  let origin;
-  document.addEventListener('touchstart', event => {
-    origin = event.target.matches('input, select') ? null : event.touches[0];
-  }, { passive: true });
-  document.addEventListener('touchend', event => {
-    if (!origin) return;
-    const dx = event.changedTouches[0].clientX - origin.clientX;
-    const dy = event.changedTouches[0].clientY - origin.clientY;
-    if (Math.abs(dx) > Math.max(36, Math.abs(dy) * 1.4)) showPage(page + (dx < 0 ? 1 : -1));
-  }, { passive: true });
 
   function renderRooms(rooms) {
     const list = el('roomList');
@@ -177,11 +181,14 @@ function start(Homey) {
     document.body.dataset.season = background;
     document.body.style.setProperty('--photo', 'url("backgrounds/' + background + '.jpg")');
     renderEnergy();
-    showPage(page);
+    const visible = hasData(state);
+    el('empty').hidden = visible;
+    pages.forEach(section => { section.hidden = !visible || (section.id === 'energy' && !track); });
+    renderPage(visible ? page : 0);
     const stale = disconnected || state?.stale;
     el('empty').textContent = t(!system ? 'choose' : state === null || stale ? 'unavailable' : 'waiting');
     el('refresh').disabled = !state;
-    if (!el('empty').hidden) return;
+    if (!visible) return;
 
     for (const id of ['indoor', 'target', 'outdoor', 'control', 'setpoint']) el(id).textContent = temp(state[id]);
     el('minus').disabled = !Number.isFinite(state.target) || state.target <= state.min;
