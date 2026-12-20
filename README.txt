@@ -1,14 +1,11 @@
-Control your Ngenic Tune system from within Homey.
+Control your Ngenic Tune heating system from Homey. Set one temperature for the whole house, choose which rooms guide your heating and adjust spot price control. Swipe through the dashboard widget to see temperature, humidity, battery level and signal strength for every room sensor. The background photo changes with the seasons. Add sensors individually only if you want to use them in Flows or adjust their readings in Homey.
 
-Integrate the Ngenic Tune sensors into Homey and use in automation flows.
+When you add a Track meter for the same Tune system, the widget shows current power and adds an Energy page with totals for today, this month and this year. Track HAN shows grid imports, exports and current per phase. Track Opto shows imported energy and battery level. Depending on your meter, it can monitor electricity or district heating.
 
-To get started, you need to get an access token from the Ngenic Developer Portal (https://developer.ngenic.se).
+To get started, you need Homey firmware 12.3.0 or later and an access token from the Ngenic Developer Portal.
  - Click on "GET ACCESS TOKEN"
- - Login with your Ngenic user account
+ - Log in with your Ngenic user account
  - Click on "GENERATE TOKEN"
  - Copy the generated access token and paste it into the Ngenic Tune Homey app settings
  - Tap "Save changes"
-
-Please note that the outdoor sensor represent the heat pump's outdoor sensor, and hence might look different in reality compared to the one in the driver image (depending on the brand of the heat pump).
-
-Sensor values are polled in a round-robin fashion, with one sensor being updated per minute, except for Track sensors that are polled every 45 seconds. This is because the Ngenic API has rate limiting per minute and per hour. Please note that the Ngenic system itself does not provide updated values more often than about every five minutes.
+ - Add your Tune in Homey, then select it in the Ngenic Tune widget settings on your dashboard

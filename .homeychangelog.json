@@ -49,5 +49,9 @@
   },
   "1.4.7": {
     "en": "Fixed bug causing Tune device updates stopping when temperature measurements are missing. Available values now continue to update."
+  },
+  "1.5.0": {
+    "en": "New Ngenic Tune dashboard widget with seasonal backgrounds. Adjust your home's temperature, manage room sensors and spot price control, and view temperature and humidity in every room.\n\nTrack HAN and Track Opto users can now monitor power and energy directly in the widget.\n\nImproved update efficiency, sensor reliability, measurement handling and compatibility with existing devices.\n\nRequires Homey firmware 12.3.0 or later.",
+    "sv": "Ny dashboard-widget för Ngenic Tune med bakgrundsbilder som följer årstiderna. Justera temperaturen i huset, välj vilka rumsgivare som ska styra uppvärmningen, hantera elprisstyrningen och se temperatur och luftfuktighet i alla rum.\n\nMed Track HAN och Track Opto kan du nu följa effekt och energianvändning direkt i widgeten.\n\nEffektivare uppdateringar, tillförlitligare sensoravläsningar, förbättrad hantering av saknade mätvärden och bättre kompatibilitet med befintliga enheter.\n\nKräver Homey-firmware 12.3.0 eller senare."
   }
 }

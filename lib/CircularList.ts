@@ -1,17 +1,15 @@
-'use strict';
+import type { UpdateCallback } from './devices';
 
-module.exports = class CircularList {
-    constructor() {
-        this.items = [];
-        this.currentIndex = 0;
-    }
+class CircularList {
+    private items: UpdateCallback[] = [];
+    private currentIndex = 0;
 
-    add(item) {
+    add(item: UpdateCallback) {
         this.items.push(item);
         console.log('Update callback added');
     }
 
-    remove(item) {
+    remove(item: UpdateCallback) {
         const index = this.items.indexOf(item);
 
         if (index !== -1) {
@@ -45,5 +43,6 @@ module.exports = class CircularList {
     toArray() {
         return [...this.items];
     }
-};
+}
 
+export = CircularList;
