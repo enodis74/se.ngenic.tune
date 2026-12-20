@@ -201,6 +201,7 @@ class NgenicTunesClient {
 
     static async setActiveControl(tuneId: string, nodeId: string, activeControl: boolean) {
         const rooms = await NgenicTunesClient.getRooms(tuneId);
+        if (!rooms.some(room => room.nodeUuid === nodeId)) throw new Error('No room with node ID found');
         let numOfActiveControls = 0;
 
         for (let i = 0; i < rooms.length; i++) {

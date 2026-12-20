@@ -1,7 +1,7 @@
 {
   "id": "se.ngenic.tune",
   "version": "1.4.7",
-  "compatibility": ">=12.2.0",
+  "compatibility": ">=12.3.0",
   "sdk": 3,
   "platforms": [
     "local"

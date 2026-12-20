@@ -10,7 +10,7 @@ export type ClimateDevice = TuneDevice | SensorDevice | OutdoorDevice;
 export type ClimatePoll = ReturnType<ClimateSystem['createPoll']>;
 
 type Metadata = {
-  rooms: Pick<Room, 'nodeUuid' | 'activeControl' | 'targetTemperature'>[];
+  rooms: Room[];
   controlSettings?: ControlSettings;
   schedules?: SetpointSchedule[];
 };
@@ -31,7 +31,13 @@ export class ClimateSystem {
   setpoint?: Reading;
   process?: Reading;
   control?: Reading;
-  private polling = false;
+  private currentPoll?: Promise<void>;
+  updatedAt: number | null = null;
+  failed = false;
+
+  get tune() {
+    return Array.from(this.devices).find(device => device.climateType === 'tune');
+  }
 
   constructor(readonly id: string) {}
 
@@ -40,8 +46,8 @@ export class ClimateSystem {
     const rooms = tune ? tune.rooms : await Client.getRooms(this.id);
     const settings = tune?.controlSettings;
     this.metadata = {
-      rooms: rooms.map(({ nodeUuid, activeControl, targetTemperature }) =>
-        ({ nodeUuid, activeControl, targetTemperature })),
+      rooms: rooms.map(({ nodeUuid, name, activeControl, targetTemperature }) =>
+        ({ nodeUuid, name, activeControl, targetTemperature })),
       controlSettings: settings && {
         controlOnSpotPrice: settings.controlOnSpotPrice,
         spotPriceFactorIndex: settings.spotPriceFactorIndex,
@@ -78,6 +84,7 @@ export class ClimateSystem {
 
   addDevice(device: ClimateDevice) {
     this.devices.add(device);
+    if (device.climateType === 'tune') this.updatedAt = null;
     if (device.climateType !== 'outdoor') this.statusTurn = 0;
   }
 
@@ -163,14 +170,16 @@ export class ClimateSystem {
     };
   }
 
-  poll = async () => {
-    if (this.polling) return;
-    this.polling = true;
-    try {
-      const poll = this.createPoll();
-      for (const device of this.devices) await device.updateState(poll);
-    } finally {
-      this.polling = false;
+  // An explicit refresh can join a scheduled turn without issuing a second set of reads.
+  poll = () => this.currentPoll ??= this.update().finally(() => { this.currentPoll = undefined; });
+
+  private async update() {
+    const poll = this.createPoll();
+    let failed = false;
+    for (const device of this.devices) {
+      if (!await device.updateState(poll)) failed = true;
     }
-  };
+    this.failed = failed;
+    if (!failed) this.updatedAt = Date.now();
+  }
 }

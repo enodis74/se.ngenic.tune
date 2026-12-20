@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="widget.css">
+  <script src="widget.js"></script>
+</head>
+<body class="homey-widget-full">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="calendar" viewBox="0 0 24 24">
+      <rect x="2" y="4" width="20" height="18" rx="3"/><path d="M7 2v5m10-5v5M2 10h20"/>
+    </symbol>
+    <symbol id="drop" viewBox="0 0 18 24">
+      <path d="M9 2C7 6 2 11 2 15a7 7 0 0 0 14 0C16 11 11 6 9 2Z"/>
+    </symbol>
+  </svg>
+  <main>
+    <section id="climate" hidden>
+      <h1 data-i18n="indoor"></h1>
+      <div id="indoor"></div>
+      <div class="desired"><span data-i18n="target"></span>
+        <svg id="planned" role="img" data-label="activePlan" hidden><use href="#calendar"/></svg>
+      </div>
+      <div class="adjust">
+        <button id="minus" data-label="lower">−</button>
+        <output id="target"></output>
+        <button id="plus" data-label="raise">+</button>
+      </div>
+      <div class="summary">
+        <div><span data-i18n="outdoor"></span> <strong id="outdoor"></strong></div>
+        <button id="badge">
+          <svg viewBox="0 0 16 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M10 1 1 14h6L5 23 15 9H9Z"/></svg>
+          <span id="priceState"></span>
+        </button>
+      </div>
+    </section>
+    <section id="rooms" hidden>
+      <h1 data-i18n="rooms"></h1>
+      <p data-i18n="regulation"></p>
+      <div class="scroll" id="roomList"></div>
+      <template id="roomRow">
+        <div class="room">
+          <span class="name"></span>
+          <div class="readings">
+            <strong></strong>
+            <span class="humidity"><svg aria-hidden="true"><use href="#drop"/></svg><span></span></span>
+          </div>
+          <button role="switch"></button>
+        </div>
+      </template>
+    </section>
+    <section id="price" hidden>
+      <h1 data-i18n="price"></h1>
+      <div class="row"><span data-i18n="enabled"></span><button role="switch" id="enabled" data-label="price"></button><span id="unknownPrice" hidden>—</span></div>
+      <div class="factor">
+        <label for="factor"><span data-i18n="influence"></span><output id="percent"></output></label>
+        <input id="factor" type="range" min="0" max="100" step="1">
+        <p data-i18n="influenceHelp"></p>
+      </div>
+      <div class="row plan">
+        <svg aria-hidden="true"><use href="#calendar"/></svg>
+        <div><span data-i18n="planning"></span><small id="nextPlan"></small></div>
+        <span id="planning"></span>
+      </div>
+    </section>
+    <section id="system" hidden>
+      <h1 data-i18n="system"></h1>
+      <div class="scroll">
+        <div class="row value"><span data-i18n="control"></span><strong id="control"></strong></div>
+        <div class="row value"><span data-i18n="setpoint"></span><strong id="setpoint"></strong></div>
+        <div class="meter">
+          <div class="row"><span data-i18n="battery"></span><strong id="battery"></strong></div>
+          <div class="track"><div id="batteryBar"></div></div>
+        </div>
+        <div class="meter">
+          <div class="row"><span data-i18n="signal"></span><strong id="signal"></strong></div>
+          <div class="track"><div id="signalBar"></div></div>
+        </div>
+        <details id="sensors">
+          <summary data-i18n="sensors"></summary>
+          <table><thead><tr><th data-i18n="room"></th><th data-i18n="battery"></th><th data-i18n="signal"></th></tr></thead>
+          <tbody id="sensorRows"></tbody></table>
+        </details>
+      </div>
+    </section>
+    <div id="empty" role="status" hidden></div>
+  </main>
+  <footer>
+    <span id="stamp"></span>
+    <button id="refresh" data-label="refresh">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6.1"/></svg>
+    </button>
+    <nav>
+      <button data-label="climate" aria-current="page"></button>
+      <button data-label="rooms"></button>
+      <button data-label="price"></button>
+      <button data-label="system"></button>
+    </nav>
+  </footer>
+  <div role="alert"><button id="error" hidden></button></div>
+</body>
+</html>

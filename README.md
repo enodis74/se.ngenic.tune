@@ -23,6 +23,32 @@ depends on the heat pump model. Temperature and humidity offsets adjust the
 readings in Homey only. Settings and Flow actions apply offsets to the latest
 raw reading without requesting a new measurement.
 
+## Dashboard widget
+
+Add **Ngenic Tune** to a Homey dashboard and select a paired Tune in the
+widget settings. Each widget follows one system. Swipe horizontally, tap a
+page indicator or use the left and right arrow keys to change pages.
+
+- **Climate** shows the indoor process temperature and the whole-house target.
+  The outdoor reading includes the local offset if an outdoor sensor is paired.
+- **Rooms** switches each room's participation in heating regulation. At least
+  one room must remain active. Pair indoor sensors to see their temperature
+  and humidity with local offsets. A dash indicates a missing reading.
+- **Spot price control** enables price-based regulation and adjusts its
+  influence from 0 to 100%. The page shows planning status and the next
+  start when the schedule includes an unambiguous future time.
+- **System** shows the controller's control temperature, setpoint, battery and
+  signal strength. Expand **Indoor sensors** for paired sensor status.
+
+Visible widgets read the app's local state every 30 seconds. Opening several
+widgets adds no periodic Ngenic requests. Available readings appear even
+when the first update is incomplete. The timestamp shows a dash until a
+full system update succeeds, then keeps the time of the last successful
+update. Readings are marked outdated after a failed turn
+or two missed rotations. The refresh button requests one shared update or
+joins an update already in progress. Removing a Tune makes its widget
+unavailable until the selected system is paired again.
+
 ## Polling
 
 The app groups Tune, indoor sensor and outdoor sensor devices by Tune system.
@@ -97,6 +123,14 @@ The polling tests exercise the app timers with simulated devices and check
 the requested endpoints, published readings and cleanup after device removal.
 No Homey or access token is required. `npm run test:diagnostics` tests the
 standalone JavaScript diagnostic script.
+
+Widget tests use simulated devices and HTTP responses. For visual checks,
+open `widgets/tune/public/index.html` in a browser with a mock Homey bridge.
+Call `onHomeyReady` with `ready`, `__` for the locale strings, `getSettings`
+returning a selected system and `api` returning synthetic snapshots. Check
+both languages and themes, the four seasonal images, long scrollable lists,
+missing values and rejected commands. Verify that only explicit user actions
+send commands.
 
 `npm run validate` runs Homey Compose and publish-level validation. The CLI
 can rebuild `.homeybuild/` without copying production dependencies during

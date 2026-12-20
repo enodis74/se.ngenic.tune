@@ -22,6 +22,9 @@
   global Track rotation and rounds the full climate rotation before staggering
   system starts. The hourly API allowance is a planning assumption.
 - `drivers/*/device.ts` updates capabilities and `driver.ts` handles pairing.
+- `widgets/tune/api.ts` exposes the selected Tune's snapshot and controls.
+  The frontend in `widgets/tune/public/` uses Homey translations from `locales/`.
+  Edit the widget definition in `widgets/tune/widget.compose.json`.
 - `lib/NgenicTunesClient.ts` is the shared API client. `lib/ngenic.ts` describes
   Ngenic responses and `lib/devices.d.ts` defines Homey device and callback types.
 - Keep ES2021 output and Node16 module handling for older supported firmware.
@@ -45,7 +48,8 @@
   then `npm run package` to build and check the production dependency tree.
   Validation alone can leave `.homeybuild/` without runtime dependencies.
   Inspect the generated app, all driver and device modules, shared libraries
-  and packaged dependencies before deployment.
+  and packaged dependencies before deployment. Check the widget API, public
+  files, seasonal photographs and light and dark previews in the build.
 
 ## API and device behavior
 
@@ -63,6 +67,9 @@
   missing reading. Do not retry individual nodes for an empty result.
 - Keep the climate request estimate aligned with the actual reads and reuse
   node status between checks. Run the timer and cooldown tests with `npm test`.
+- Widget selection and snapshot reads must use only registered systems and
+  local state. Only an explicit refresh may request a shared climate turn.
+  Keep the timestamp tied to a successful turn and reuse published offsets.
 - The shared client honors `Retry-After` on HTTP 429. Its presence on a
   successful response alone does not indicate throttling.
 - Apply offsets in the device using the raw reading. Use fresh room data for

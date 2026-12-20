@@ -1,0 +1,16 @@
+{
+  "name": { "en": "Ngenic Tune", "sv": "Ngenic Tune" },
+  "height": 400,
+  "transparent": true,
+  "settings": [
+    {
+      "id": "system",
+      "type": "autocomplete",
+      "title": { "en": "Tune system", "sv": "Tune-system" }
+    }
+  ],
+  "api": {
+    "getState": { "method": "GET", "path": "/state" },
+    "command": { "method": "POST", "path": "/command" }
+  }
+}

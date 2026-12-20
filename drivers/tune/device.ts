@@ -7,6 +7,7 @@ import type { TuneData, TuneHomey, SettingsChange, TuneSettings } from '../../li
 class MyTuneDevice extends Device {
   declare homey: TuneHomey;
   declare getData: () => TuneData;
+  declare getSetting: <K extends keyof TuneSettings>(key: K) => TuneSettings[K];
   declare setSettings: (settings: Partial<TuneSettings>) => Promise<void>;
   readonly climateType = 'tune';
 
@@ -35,10 +36,22 @@ class MyTuneDevice extends Device {
       }
 
       this.log('updateState completed');
+      return true;
     }
     catch (error) {
       this.error('Error:', error);
+      return false;
     }
+  }
+
+  async setSpotPriceEnabled(enabled: boolean) {
+    await NgenicTunesClient.setControlSettings(this.getData().id, { controlOnSpotPrice: enabled });
+    await this.setSettings({ control_on_spot_price: enabled });
+  }
+
+  async setSpotPriceFactor(factor: number) {
+    await NgenicTunesClient.setControlSettings(this.getData().id, { spotPriceFactorIndex: factor });
+    await this.setSettings({ spot_price_factor_index: factor });
   }
 
   async onInit() {

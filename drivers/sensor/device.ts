@@ -30,9 +30,11 @@ class MySensorDevice extends Device {
       await updateNodeStatus(this, poll.status(id));
 
       this.log('updateState completed');
+      return true;
     }
     catch (error) {
       this.error('Error:', error);
+      return false;
     }
   }
 

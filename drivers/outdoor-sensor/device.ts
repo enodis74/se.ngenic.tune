@@ -19,9 +19,11 @@ class MyOutdoorSensorDevice extends Device {
     }
     catch (error) {
       this.error('Error:', error);
+      return false;
     }
 
     this.log('updateState completed');
+    return true;
   }
 
   async onInit() {

@@ -1,6 +1,47 @@
 {
-    "settings": {
-      "title": "Settings",
-      "subtitle": "Please enter settings"
-    }
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Please enter settings"
+  },
+  "widget": {
+    "locale": "en",
+    "climate": "Climate",
+    "indoor": "Indoors",
+    "outdoor": "Outside",
+    "target": "Target temperature",
+    "lower": "Lower house target",
+    "raise": "Raise house target",
+    "activePlan": "Schedule active",
+    "rooms": "Rooms",
+    "regulation": "Included in house temperature control",
+    "room": "Room",
+    "humidity": "Humidity",
+    "noRooms": "No rooms available",
+    "price": "Spot price control",
+    "priceOn": "Spot price on",
+    "priceOff": "Spot price off",
+    "enabled": "Enabled",
+    "influence": "Influence",
+    "influenceHelp": "Choose how much the electricity price affects the temperature.",
+    "planning": "Schedule",
+    "active": "Active",
+    "inactive": "None active",
+    "next": "Next",
+    "system": "System",
+    "control": "Control temperature",
+    "setpoint": "Setpoint",
+    "battery": "Battery",
+    "signal": "Signal strength",
+    "sensors": "Indoor sensors",
+    "updated": "Updated",
+    "stale": "Outdated",
+    "choose": "Select a Tune system in widget settings.",
+    "unavailable": "Tune is unavailable",
+    "waiting": "Waiting for the first update…",
+    "refresh": "Refresh readings",
+    "refreshing": "Refreshing…",
+    "saving": "Saving…",
+    "refreshError": "Could not update readings",
+    "commandError": "Could not save the change"
+  }
 }

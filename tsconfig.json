@@ -8,5 +8,5 @@
     "sourceMap": true,
     "outDir": ".homeybuild/"
   },
-  "include": ["app.ts", "drivers/**/*.ts", "lib/**/*.ts"]
+  "include": ["app.ts", "drivers/**/*.ts", "lib/**/*.ts", "widgets/*/api.ts"]
 }

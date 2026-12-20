@@ -17,7 +17,7 @@ async function installation(t) {
   let now = Date.UTC(2025, 0, 1);
   t.mock.method(Date, 'now', () => now);
   const rooms = [
-    { nodeUuid: 'a', name: 'Room A', activeControl: false, targetTemperature: 18 },
+    { nodeUuid: 'a', name: 'Room A', activeControl: false, targetTemperature: 18, extra: true },
     { nodeUuid: 'b', name: 'Room B', activeControl: true, targetTemperature: 21 },
   ];
   const readings = {
@@ -193,7 +193,8 @@ test('one complete system shares seven requests, projects metadata and publishes
   const system = app.climateSystems.get('house');
   assert.equal(system.temperatures.get('c').time, '2025-01-01T10:00Z');
   assert.equal(system.process.time, '2025-01-01T09:55Z');
-  assert.equal(system.metadata.rooms[0].name, undefined);
+  assert.equal(system.metadata.rooms[0].name, 'Room A');
+  assert.equal(system.metadata.rooms[0].extra, undefined);
   assert.equal(system.metadata.controlSettings.extra, undefined);
   assert.equal(system.metadata.schedules[0].extra, undefined);
   assert.equal(system.statuses.get('a').extra, undefined);

@@ -40,12 +40,15 @@ function createDevice(driverId, client, options = {}) {
     capabilities.add(id);
   };
   device.values = {};
+  device.getCapabilityValue = id => device.values[id] ?? null;
+  device.getCapabilityOptions = id => manifest.capabilitiesOptions?.[id];
   device.setCapabilityValue = async (id, value) => {
     assert.ok(capabilities.has(id), `Unknown capability: ${id}`);
     device.values[id] = value;
   };
   device.listeners = {};
   device.registerCapabilityListener = (id, callback) => { device.listeners[id] = callback; };
+  device.getName = () => options.name ?? driverId;
   device.getData = () => options.data ?? (driverId === 'tune'
     ? { id: 'tune', controllerId: 'controller' } : { id: 'node', tuneId: 'tune' });
   const settings = { temperature_offset: 0, humidity_offset: 0 };

@@ -20,6 +20,7 @@ function systemId(device: ClimateDevice) {
 
 class NgenicTunesApp extends App {
   readonly climateSystems = new Map<string, ClimateSystem>();
+  climateRotation = 0;
   private readonly climateList = new CircularList();
   private readonly trackList = new CircularList();
   private readonly tracks = { han: 0, opto: 0 };
@@ -45,6 +46,15 @@ class NgenicTunesApp extends App {
     this.registerOutdoorSensorFlowCardActions();
     this.registerTuneFlowCardActions();
 
+    this.homey.dashboards?.getWidget('tune').registerSettingAutocompleteListener('system', query => {
+      const choices = [];
+      for (const system of this.climateSystems.values()) {
+        const name = system.tune?.getName();
+        if (name?.toLowerCase().includes(query.toLowerCase())) choices.push({ id: system.id, name });
+      }
+      return choices;
+    });
+
     this.homey.setInterval(() => this.updateNext(this.trackList), TRACK_INTERVAL_MS);
   }
 
@@ -69,7 +79,8 @@ class NgenicTunesApp extends App {
     }
 
     const trackCost = trackRequestsPerHour(this.tracks.han, this.tracks.opto);
-    const spacing = Math.ceil(climateRotationMs(costs, trackCost) / costs.length);
+    this.climateRotation = climateRotationMs(costs, trackCost);
+    const spacing = Math.ceil(this.climateRotation / costs.length);
     const tick = () => {
       this.lastClimateStart = Date.now();
       this.climateTimer = this.homey.setTimeout(tick, spacing);
@@ -200,8 +211,7 @@ class NgenicTunesApp extends App {
   registerTuneFlowCardActions() {
     this.homey.flow.getActionCard('activate_control_on_spot_price').registerRunListener(async (args: { device: TuneDevice }) => {
       try {
-        await NgenicTunesClient.setControlSettings(args.device.getData().id, { 'controlOnSpotPrice': true });
-        await args.device.setSettings({ 'control_on_spot_price': true });
+        await args.device.setSpotPriceEnabled(true);
         return true;
       } catch (error) {
         this.error('Error:', error);
@@ -211,8 +221,7 @@ class NgenicTunesApp extends App {
 
     this.homey.flow.getActionCard('deactivate_control_on_spot_price').registerRunListener(async (args: { device: TuneDevice }) => {
       try {
-        await NgenicTunesClient.setControlSettings(args.device.getData().id, { 'controlOnSpotPrice': false });
-        await args.device.setSettings({ 'control_on_spot_price': false });
+        await args.device.setSpotPriceEnabled(false);
         return true;
       } catch (error) {
         this.error('Error:', error);
@@ -222,8 +231,7 @@ class NgenicTunesApp extends App {
 
     this.homey.flow.getActionCard('set_spot_price_factor_index').registerRunListener(async (args: SpotPriceFactor) => {
       try {
-        await NgenicTunesClient.setControlSettings(args.device.getData().id, { 'spotPriceFactorIndex': args.factor_index });
-        await args.device.setSettings({ 'spot_price_factor_index': args.factor_index });
+        await args.device.setSpotPriceFactor(args.factor_index);
         return true;
       } catch (error) {
         this.error('Error:', error);
